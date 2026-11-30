@@ -477,18 +477,19 @@ def ai_action_sources(o, model, discovery) -> list[tuple[str, str]]:
 
 def ai_action_method(o, model, discovery, log1x, user_type, blocks) -> str:
     """backend_trigger_mode=ai: the endpoint frame of a button, its body for the Java assistant."""
-    from . import ai_triggers
+    from . import ai_frames, ai_triggers
     action = o['action']
     label = action['owner'] + ' / ' + action['event']
     reads, parameters = o.get('ai_reads') or action_reads(action, discovery)
     query = o.get('query_action') or {}
-    notes = ['A képernyő ezeket küldi: ' + (', '.join(reads) or '—')
+    sources = ai_action_sources(o, model, discovery)
+    codes = [code for _, code in sources]
+    notes = ['A képernyő ezeket küldi: ' + (', '.join(ai_frames.typed(reads, model)) or '—')
              + ((' · paraméterek: ' + ', '.join(parameters)) if parameters else '') + '.']
     trigger = next((t for t in model['triggers'] if t['owner'] == action['owner'] and t['event'] == action['event']), {})
     notes += ai_triggers.framework_note('', None, trigger.get('framework_calls'))
+    notes += ai_frames.code_facts(codes, model, action.get('block'), trigger.get('framework_calls'), screen=not query)
     target = next((b for b in blocks if b['name'] == query['target']), None) if query else None
-    from . import ai_frames
-    sources = ai_action_sources(o, model, discovery)
     if target:
         notes.append('Lekérdezőgomb: a(z) ' + target['name'] + ' (' + target['table'] + ') sorait adja vissza '
                      '(PageResult<' + target['class'] + 'Row>), a Forms-kód szűrőjével és rendezésével.')
@@ -506,7 +507,7 @@ def ai_action_method(o, model, discovery, log1x, user_type, blocks) -> str:
         notes.append('Lekérdezőgomb lenne, de a(z) ' + unserved['block'] + ' blokknak nincs adatvégpontja, így sorokat '
                      'sem adhat vissza: ' + unserved['reason'])
     if model.get('options', {}).get('backend_trigger_mode') == 'ai':
-        notes += ai_frames.sql_hints([code for _, code in sources], model)
+        notes += ai_frames.sql_hints(codes, model)
     original = ai_triggers.region(label, sources, '            ', notes)
     info = [label + ': a törzset a Java asszisztens írja meg a lenti Forms-kódból.']
     if target:
