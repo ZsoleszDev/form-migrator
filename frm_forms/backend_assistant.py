@@ -553,8 +553,10 @@ def common_tool_imports(output: Path) -> dict[str, str]:
     text = path.read_text(encoding="utf-8")
     package = re.search(r"^\s*package\s+([\w.]+)\s*;", text, re.M)
     if not package: return {}
-    return {name: package.group(1) + ".CommonMigrateTools." + name
-            for name in re.findall(r"^    public static final class (\w+)", text, re.M)}
+    found = {name: package.group(1) + ".CommonMigrateTools." + name
+             for name in re.findall(r"^    public static final class (\w+)", text, re.M)}
+    # CommonMigrateTools.LovQuery.limit(...): the model may name a helper through its outer class too
+    return {**found, "CommonMigrateTools": package.group(1) + ".CommonMigrateTools"}
 
 
 def render_candidate(service: str, packet: dict, response: dict) -> str:

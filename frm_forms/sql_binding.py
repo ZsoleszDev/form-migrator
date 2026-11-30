@@ -1052,7 +1052,8 @@ def problems(code: str, ctx) -> list[tuple[str, str]]:
 
 PURE = re.compile(r"\s*(?:\"(?:\\.|[^\"\\])*\"|-?\d[\w.]*|null|true|false|" + NAME + r"|"
                   r"(?:PlsqlValues\s*\.\s*(?:text|number|datetime|date)|SqlValues\s*\.\s*(?:text|number|dateTime|bind))"
-                  r"\s*\([^;{}]*\)|request\s*\.\s*(?:get)?(?:[Bb]locks|[Pp]arameters)\s*\(\s*\)(?:\s*\.\s*get\s*\([^;{}]*\))*)\s*")
+                  r"\s*\([^;{}]*\)|request\s*\.\s*(?:get)?(?:[Bb]locks|[Pp]arameters)\s*\(\s*\)(?:\s*\.\s*get\s*\([^;{}]*\))*"
+                  r"|request\s*\.\s*[a-z]\w*\s*\(\s*\))\s*")  # request.getTerm(), request.limit(): reads the request
 
 
 def unused(code: str, notes: list, ctx=None) -> str:

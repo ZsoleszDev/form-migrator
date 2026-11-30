@@ -1,5 +1,15 @@
 # Következő változat (a 4.35 után) — minden metódust az AI ír a service-ben, tippekkel; entity és üres repository; valódi mentés, Forms-sorrend
 
+- **A LOV a beírt szövegre szűr a Forms2XML exportjánál is, és a tipp csak az SQL saját paramétereit nevezi meg.**
+  A LOV megjelenített oszlopát a migrátor csak a leképezés `ColumnName` attribútumából olvasta, a Forms2XML viszont a
+  `Name`-ben adja. Üres oszloppal a LOV SQL-je nem kapott `:term` szűrést (a LOV nem szűrt a beírt szövegre), a tipp
+  mégis `:term = request.term()`-et írt. Az AI ezt kötötte, és futáskor jött a hiba: „Could not locate named
+  parameter [term], expecting one of [limit]”. Most:
+  - a migrátor a `Name`-et is olvassa, a minősített oszlopnevet a select-lista címkéjére rövidíti;
+  - a tipp paraméterei és a „szűrve” fejléc magából az SQL-ből jönnek;
+  - a `String sql = LOV_X_SQL;` helyi név is a konstans, így az SQL-ben nem szereplő kötést a javítás törli;
+  - a csak a kérést olvasó, használatlan változó (`String term = request.getTerm();`) is törlődik;
+  - a `CommonMigrateTools.LovQuery.limit(...)` alakú hívás importot kap.
 - **A promptban nincs egy-egy esetre szabott szabály.** A kötés, a `?:` darab és a Forms-hivatkozás javítása
   általános és determinisztikus, ezért a hozzájuk korábban betett promptsorok kikerültek: a feltételes darab
   `Map`-es mintája, a lekérdezőgomb `:ubiKod` példája és a `:BLOKK.MEZŐ`-tipp.

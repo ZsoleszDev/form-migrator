@@ -442,6 +442,22 @@ class ExtraBindTests(unittest.TestCase):
         self.assertIn('"name", "extra"', warnings[0])
         self.assertEqual(sql_binding.drop_extra(fixed, CTX, []), fixed)
 
+    def test_a_local_name_of_an_sql_constant_is_that_constant(self):
+        # String sql = LOV_X_SQL; createNativeQuery(sql): the constant's statement decides, as if it were named
+        ctx = SimpleNamespace(**{**vars(CTX), "sql_constants": [
+            {"name": "LOV_X_SQL", "sql": "SELECT * FROM (SELECT A FROM T) lov FETCH FIRST :limit ROWS ONLY"}]})
+        code = '''public Object m(ActionRequest request, String term, int limit) {
+    String sql = LOV_X_SQL;
+    return entityManager.createNativeQuery(sql).setParameter("term", term).setParameter("limit", limit).getResultList();
+}'''
+        warnings = []
+        fixed = sql_binding.drop_extra(code, ctx, warnings)
+        self.assertNotIn('"term"', fixed)
+        self.assertIn('.setParameter("limit", limit)', fixed)
+        self.assertIn('"term"', warnings[0])
+        from frm_forms import answer_checks
+        self.assertTrue(any("term" in en for _, en in answer_checks.problems(code, None, ctx.sql_constants)))
+
     def test_sql_built_from_pieces_or_a_branch_of_an_if_else_is_left(self):
         built = '''StringBuilder sql = new StringBuilder("SELECT A FROM T WHERE 1 = 1");
 sql.append(where());
@@ -470,6 +486,9 @@ class UnusedTests(unittest.TestCase):
         self.assertIn('String nev = PlsqlValues.text(values, "B", "NEV");', fixed)  # its bind is missing, not the variable
         self.assertIn("String called = service.load(kod);", fixed)  # a call may do something: stays
         self.assertIn("unusedOne", notes[0])
+        # a value read from the request is a read too: request.getTerm(), request.limit()
+        request = 'public Object m(Req request) {\n    String term = request.getTerm();\n    return null;\n}'
+        self.assertNotIn("String term", sql_binding.unused(request, [], CTX))
 
 
 # The search button of the test form, written the way the model writes a DEFAULT_WHERE: the filter's piece under an

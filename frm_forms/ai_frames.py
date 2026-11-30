@@ -268,12 +268,17 @@ def lov_frame(o: dict, log1x, user_type: str) -> str:
                 + '            throw new ResponseStatusException(HttpStatus.NOT_IMPLEMENTED, "Ez a LOV ebben a modulban még nem érhető el.");\n'
                 + "        });\n    }")
     labels = lov_labels(plan)
-    # :term: the text typed into the field (a null is bound as '' - "every row" in the SQL); :limit: the helper gives
-    # the default and the cap (the screen sends no limit: a null would fetch no row)
-    params = [":term = request.term() (a mezőbe gépelt szöveg: az így kezdődő sorok; üres: mind)",
-              ":limit = LovQuery.limit(request.limit()) (hiányzó: 50, legfeljebb 500)"]
-    params += [f":{b['parameter']} = LovQuery.{b['type']}(request.parameters(), {quote(b['source'])})" for b in plan["binds"]]
-    lines = ["SQL (a rekordcsoport lekérdezése, a beírt szövegre szűrve):", *plan["sql"].split("\n"),
+    # The parameters the statement really has, nothing else (a :term the SQL lacks would fail at run time): :term, the
+    # text typed into the field (a null is bound as '' - "every row"); :limit, the helper gives the default and the cap
+    # (the screen sends no limit: a null would fetch no row).
+    from .frame_sql import parameters
+    present = set(parameters(plan["sql"]))
+    params = ([":term = request.term() (a mezőbe gépelt szöveg: az így kezdődő sorok; üres: mind)"] if "term" in present else [])
+    params += [":limit = LovQuery.limit(request.limit()) (hiányzó: 50, legfeljebb 500)"] if "limit" in present else []
+    params += [f":{b['parameter']} = LovQuery.{b['type']}(request.parameters(), {quote(b['source'])})" for b in plan["binds"]
+               if b["parameter"] in present]
+    lines = ["SQL (a rekordcsoport lekérdezése" + (", a beírt szövegre szűrve" if "term" in present else "") + "):",
+             *plan["sql"].split("\n"),
              "Paraméterek: " + "; ".join(params) + ".",
              ("Vissza: new LovResult(LovQuery.rows(rows, " + ", ".join(quote(label) for label in labels) + "))"
               " (a sorok oszlopnév szerint, a select-lista sorrendjében)." if labels else

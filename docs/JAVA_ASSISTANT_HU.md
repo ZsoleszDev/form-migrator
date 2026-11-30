@@ -431,7 +431,13 @@ Most (`frm_forms/frame_sql.py`):
   osztály elején, soronként, a megjegyzések megtartásával (`"...\n" + "..."`), külön kommentár nélkül. A megtartott
   `//region AI-feladat` tippekben az ilyen SQL helyén ezután a konstans neve áll (`// 2. Zárolás: UPDATE_X_LOCK_SQL
   (:mező = original.mező) …`), így az SQL nem szerepel kétszer a fájlban. A már legenerált modulok is így
-  működnek, újragenerálás nélkül.
+  működnek, újragenerálás nélkül. A konstans helyi néven is az (`String sql = LOV_INPTIP_SQL;`): az ellenőrzések
+  és a kötések javítása a konstans utasítását nézi.
+- **A LOV tippje csak azt a paramétert nevezi meg, amely az SQL-jében van.** A beírt szövegre szűrés (`:term`) a LOV
+  megjelenített oszlopán fut: ez az oszlopleképezés első látható oszlopa. A Forms2XML ezt a leképezés `Name`
+  attribútumában adja, a `ColumnName` csak néha van meg; a migrátor mindkettőt olvassa, a minősített nevet
+  (`V_M_KODERT.ME_KERT_ERTEK`) a select-lista címkéjére rövidíti. Ha a szűrés így sem írható fel (például egy
+  kifejezés az oszlop), az SQL-ben nincs `:term`, és a tippben sem.
 - **Összehasonlítás Oracle szerint.** Tokenenként történik, a megjegyzéseket úgy hagyja el, ahogy az Oracle, és nem
   számít a kis- és nagybetű, a sortörés vagy az alias előtti `AS`. Ami Oracle szerint ugyanaz az utasítás, az
   átmegy, és a modell kódjában úgy marad, ahogy írta.
