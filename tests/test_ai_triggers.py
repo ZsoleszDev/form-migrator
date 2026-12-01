@@ -338,6 +338,14 @@ class AiFramesTests(unittest.TestCase):
         self.assertNotIn("MODULE_REVIEWED", self.service)
         self.assertNotIn("DbCalls.call(", self.service)
 
+    def test_button_comment_names_the_typed_screen_values_and_what_it_writes_back(self):
+        text = method_text(self.service, "onCtrlCountBtn")
+        self.assertIn("// A képernyő ezeket küldi: CTRL.FILTER (szöveg), CTRL.TOTAL (szám).", text)
+        self.assertIn("// A képernyőre visszaírja: CTRL.TOTAL (szám).", text)
+        # the query button returns rows, a hook writes its record: neither has a write-back line
+        for method in ("onCtrlSearchBtn", "triggerPostQueryOrders"):
+            self.assertNotIn("visszaírja", method_text(self.service, method), method)
+
     def test_frames_keep_the_final_contracts(self):
         self.assertIn("public ActionResult onCtrlCountBtn(UserDto user, ActionRequest request)", self.service)
         # The query button keeps the query contract: the screen shows the returned rows of ORDERS.

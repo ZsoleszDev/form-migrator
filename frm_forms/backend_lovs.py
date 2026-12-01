@@ -51,10 +51,13 @@ def lov_plans(model: dict, discovery: dict, catalog: dict) -> list[dict]:
                 'users': sorted(owners), 'block': sorted(owners)[0].split('.')[0], 'columns': [], 'display_column': '',
                 'binds': [], 'sql': '', 'blockers': []}
         for m in mappings.get(lov_name, []):
-            plan['columns'].append({'column': str(m.get('columnname', '')).upper(), 'return_item': m.get('returnitem', ''),
-                                    'display_width': m.get('displaywidth', '')})
+            # Forms2XML writes the column as the mapping's Name; ColumnName where it is set (as the screen reads it)
+            plan['columns'].append({'column': str(m.get('columnname') or m.get('name') or '').upper(),
+                                    'return_item': m.get('returnitem', ''), 'display_width': m.get('displaywidth', '')})
         shown = [c for c in plan['columns'] if str(c['display_width']).strip() not in {'0', '0.0'}]
         display = (shown or plan['columns'] or [{'column': ''}])[0]['column']
+        # V_M_KODERT.ME_KERT_ERTEK: Oracle labels a qualified column of the select list by its own name
+        display = display.rsplit('.', 1)[-1]
         plan['display_column'] = display if SIMPLE.fullmatch(display) else ''
         if not lov:
             plan['blockers'].append('A LOV definíciója nem található a modulban (' + lov_name + ').')

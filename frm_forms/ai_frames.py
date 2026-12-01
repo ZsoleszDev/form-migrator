@@ -268,12 +268,17 @@ def lov_frame(o: dict, log1x, user_type: str) -> str:
                 + '            throw new ResponseStatusException(HttpStatus.NOT_IMPLEMENTED, "Ez a LOV ebben a modulban még nem érhető el.");\n'
                 + "        });\n    }")
     labels = lov_labels(plan)
-    # :term: the text typed into the field (a null is bound as '' - "every row" in the SQL); :limit: the helper gives
-    # the default and the cap (the screen sends no limit: a null would fetch no row)
-    params = [":term = request.term() (a mezőbe gépelt szöveg: az így kezdődő sorok; üres: mind)",
-              ":limit = LovQuery.limit(request.limit()) (hiányzó: 50, legfeljebb 500)"]
-    params += [f":{b['parameter']} = LovQuery.{b['type']}(request.parameters(), {quote(b['source'])})" for b in plan["binds"]]
-    lines = ["SQL (a rekordcsoport lekérdezése, a beírt szövegre szűrve):", *plan["sql"].split("\n"),
+    # The parameters the statement really has, nothing else (a :term the SQL lacks would fail at run time): :term, the
+    # text typed into the field (a null is bound as '' - "every row"); :limit, the helper gives the default and the cap
+    # (the screen sends no limit: a null would fetch no row).
+    from .frame_sql import parameters
+    present = set(parameters(plan["sql"]))
+    params = ([":term = request.term() (a mezőbe gépelt szöveg: az így kezdődő sorok; üres: mind)"] if "term" in present else [])
+    params += [":limit = LovQuery.limit(request.limit()) (hiányzó: 50, legfeljebb 500)"] if "limit" in present else []
+    params += [f":{b['parameter']} = LovQuery.{b['type']}(request.parameters(), {quote(b['source'])})" for b in plan["binds"]
+               if b["parameter"] in present]
+    lines = ["SQL (a rekordcsoport lekérdezése" + (", a beírt szövegre szűrve" if "term" in present else "") + "):",
+             *plan["sql"].split("\n"),
              "Paraméterek: " + "; ".join(params) + ".",
              ("Vissza: new LovResult(LovQuery.rows(rows, " + ", ".join(quote(label) for label in labels) + "))"
               " (a sorok oszlopnév szerint, a select-lista sorrendjében)." if labels else
@@ -306,6 +311,189 @@ def evidence(o: dict, model: dict) -> str:
 
 def sql_text(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
+
+
+# --- what the Forms code of a button or a hook works with, besides its SQL (hint lines of its region) -----------------
+
+TYPE_WORDS = {"number": "szám", "datetime": "dátum", "date": "dátum"}
+CONTEXT = {"GLOBAL", "PARAMETER", "SYSTEM"}
+NAME_RE = r"[A-Za-z_][\w$#]*"
+REFERENCE = re.compile(r":\s*(" + NAME_RE + r")(?:\s*\.\s*(" + NAME_RE + r"))?")
+TARGETED = re.compile(r"\b(?:COPY|DEFAULT_VALUE)\s*\((.+?),\s*'(" + NAME_RE + r"(?:\." + NAME_RE + r")?)'\s*\)", re.I | re.S)
+
+
+def typed(names: list[str], model: dict) -> list[str]:
+    """BLOCK.ITEM (szám / dátum / szöveg): how the Java reads it (PlsqlValues.number / datetime / text)."""
+    kinds = {(b["name"].upper(), i["name"].upper()): TYPE_WORDS.get(i.get("type"), "szöveg")
+             for b in model.get("blocks", []) for i in b["items"] if i.get("kind") != "button"}
+    return [n + (" (" + kinds[tuple(n.upper().split(".", 1))] + ")" if tuple(n.upper().split(".", 1)) in kinds else "")
+            for n in names]
+
+
+def screen_writes(sources: list[str], model: dict, own: str | None = None) -> list[str]:
+    """The screen values the code assigns, in order: :B.I := ..., SELECT / FETCH ... INTO :B.I, COPY(x, 'B.I'),
+    DEFAULT_VALUE(x, 'GLOBAL.X'). An unqualified :ITEM is the item of `own` (the trigger's block), when it has one."""
+    from .ai_triggers import code_text
+    items = {(b["name"].upper(), i["name"].upper()) for b in model.get("blocks", []) for i in b["items"]}
+    found = []
+
+    def key(block: str, item: str | None) -> str | None:
+        pair = (block.upper(), item.upper()) if item else ((own.upper(), block.upper()) if own else None)
+        return ".".join(pair) if pair and (pair in items or pair[0] in CONTEXT) else None
+
+    for source in sources:
+        code, writes = code_text(source), []
+        for match in re.finditer(REFERENCE.pattern + r"\s*:=", code):
+            writes.append((match.start(), key(match.group(1), match.group(2))))
+        for match in re.finditer(r"\bINTO\b", code, re.I):
+            before = re.search(r"(\w+)\s*$", code[:match.start()])
+            if before and before.group(1).upper() in {"INSERT", "MERGE"}:
+                continue
+            stop = re.search(r"\bFROM\b|;|\bWHERE\b", code[match.end():], re.I)
+            for ref in REFERENCE.finditer(code[match.end():match.end() + (stop.start() if stop else 0)]):
+                writes.append((match.end() + ref.start(), key(ref.group(1), ref.group(2))))
+        for match in TARGETED.finditer(code):
+            block, _, item = match.group(2).partition(".")
+            writes.append((match.start(), key(block, item or None)))
+        for _, name in sorted(writes, key=lambda write: write[0]):
+            if name and name not in found:
+                found.append(name)
+    return found
+
+
+SQL_STATEMENT = re.compile(r"\b(?:SELECT|INSERT|UPDATE|DELETE|MERGE)\b[^;]*", re.I)
+ORACLE_PACKAGES = ("DBMS_", "UTL_", "APEX_", "OWA_")
+FRAMEWORK_PREFIXES = ("QMS$", "CG$", "CGTE$")
+
+
+def local_names(code: str) -> set[str]:
+    """The names the code declares itself: its procedures, functions, cursors, variables, parameters, loop indexes."""
+    names = {m.group(1) for m in re.finditer(r"\b(?:FUNCTION|PROCEDURE|CURSOR)\s+(" + NAME_RE + r")", code, re.I)}
+    # a variable, record or collection: t(i) and r.field are no calls
+    names |= {m.group(1) for m in re.finditer(r"(?m)^\s*(" + NAME_RE + r")\s+(?!IN\b|OUT\b)[A-Za-z_][\w$#.%]*"
+                                              r"(?:\s*\([\d\s,]*\))?\s*(?::=|;)", code)}
+    names |= {m.group(1) for m in re.finditer(r"\bFOR\s+(" + NAME_RE + r")\s+IN\b", code, re.I)}
+    for header in re.finditer(r"\b(?:FUNCTION|PROCEDURE|CURSOR)\s+" + NAME_RE + r"\s*\(([^)]*)\)", code, re.I):
+        names |= {m.group(1) for m in re.finditer(r"(?:^|,)\s*(" + NAME_RE + r")\s", header.group(1))}
+    return {n.upper() for n in names}
+
+
+def dotted_references(code: str) -> list[str]:
+    """PKG.NAME without parentheses outside the SQL statements and literals: a package function or variable
+    (IF pkg.allowed THEN); calls with parentheses are discovery's (scan)."""
+    from .plsql_passthrough import scan as lex
+    try:
+        text = "".join(" " * len(t[1]) if t[0] == "string" else t[1] for t in lex(code))
+    except Exception:
+        return []
+    text = SQL_STATEMENT.sub(lambda m: " " * len(m.group()), text)
+    pattern = r"(?<![\w$#:.%])(" + NAME_RE + r")\s*\.\s*(" + NAME_RE + r")(?![\w$#])(?!\s*[.(%])"
+    return [(m.group(1) + "." + m.group(2)).upper() for m in re.finditer(pattern, text)]
+
+
+def outside_calls(sources: list[str], model: dict, skip: list[str] = ()) -> list[str]:
+    """The routines (and package variables) the code uses that are no part of the module: not a Forms or SQL built-in,
+    not a program unit of the form or of an attached library, not declared in the code itself, not the framework
+    plumbing already noted."""
+    from .ai_triggers import code_text
+    from .discovery import scan
+    from .plsql_passthrough import local_units
+    units = local_units(model)
+    skipped = {re.match(r"[\w$#.]*", s.strip()).group().upper() for s in skip}
+    declared = set().union(*(local_names(code_text(source)) for source in sources)) if sources else set()
+    blocks = {b["name"].upper() for b in model.get("blocks", [])}
+    found = []
+    for source in sources:
+        names = [c["name"].upper() for c in scan(source)["calls"] if c["kind"] == "unresolved"]
+        names += dotted_references(code_text(source))
+        for name in names:
+            head = name.split(".")[0]
+            if name in units or head in units or name in declared or head in declared or name in skipped:
+                continue
+            if head in blocks or head in CONTEXT:
+                continue
+            if "." in name and (head == "SYS" or head.startswith(ORACLE_PACKAGES)) or head.startswith(FRAMEWORK_PREFIXES):
+                continue  # Oracle-supplied packages; the Headstart/Designer framework
+            if name not in found:
+                found.append(name)
+    return found
+
+
+def package_variables(unit: dict) -> list[str]:
+    """The variables declared in a package's spec or at the top of its body (not constants, cursors, types)."""
+    from .ai_triggers import code_text
+    parts = []
+    spec = re.search(r"\bPACKAGE\s+(?!BODY\b)\S+\s+(?:IS|AS)\b(.*)\bEND\b", code_text(unit.get("spec", "")), re.I | re.S)
+    body = re.search(r"\bPACKAGE\s+BODY\s+\S+\s+(?:IS|AS)\b(.*?)(?=\b(?:PROCEDURE|FUNCTION|BEGIN)\b)",
+                     code_text(unit.get("body", "")), re.I | re.S)
+    parts += [m.group(1) for m in (spec, body) if m]
+    found = []
+    for part in parts:
+        for statement in part.split(";"):
+            statement = statement.strip()
+            if re.match(r"(?:PROCEDURE|FUNCTION|CURSOR|TYPE|SUBTYPE|PRAGMA|END)\b", statement, re.I):
+                continue
+            declared = re.match(r"(" + NAME_RE + r")\s+(?!CONSTANT\b|EXCEPTION\b)[A-Za-z_]", statement, re.I)
+            if declared and declared.group(1).upper() not in found:
+                found.append(declared.group(1).upper())
+    return found
+
+
+def package_state(sources: list[str], model: dict) -> list[str]:
+    """PKG.VARIABLE (írja / olvassa / írja és olvassa) for the package variables the code uses: Forms keeps them between
+    the calls of one session, a stateless Java service does not."""
+    from .ai_triggers import code_text
+    from .plsql_passthrough import local_units
+    joined = "\n".join(code_text(s) for s in sources)
+    targets = " ".join(joined[m.end():m.end() + (stop.start() if stop else 0)]  # the INTO lists: written
+                       for m in re.finditer(r"\bINTO\b", joined, re.I)
+                       for stop in [re.search(r"\bFROM\b|;|\bWHERE\b", joined[m.end():], re.I)])
+    found = []
+    for name, unit in local_units(model).items():
+        if unit.get("kind") != "package" or not re.search(r"(?<![\w$#])" + re.escape(name) + r"(?![\w$#])", joined, re.I):
+            continue
+        shown = any(code_text(unit.get(part, "")).strip() and code_text(unit.get(part, "")).strip() in joined
+                    for part in ("spec", "body"))
+        for variable in package_variables(unit):
+            pattern = r"(?<![\w$#])(?:" + re.escape(name) + r"\s*\.\s*)?" + re.escape(variable) + r"(?![\w$#])"
+            uses = len(re.findall(pattern, joined, re.I)) - (1 if shown else 0)  # the declaration is no use
+            writes = len(re.findall(pattern + r"\s*:=", joined, re.I)) + len(re.findall(pattern, targets, re.I))
+            if uses <= 0:
+                continue
+            how = "írja és olvassa" if writes and uses > writes else "írja" if writes else "olvassa"
+            found.append(f"{name}.{variable} ({how})")
+    return found
+
+
+MAX_OUTSIDE_CALLS = 12
+
+
+def code_facts(sources: list[str], model: dict, own: str | None = None, framework: list[str] | None = None,
+               screen: bool = True) -> list[str]:
+    """What the Forms code relies on beyond its own text, one comment line each: the screen values it writes back
+    (screen: a plain button), the routines outside the module, the package variables Forms keeps between calls."""
+    notes = []
+    if screen:
+        writes = screen_writes(sources, model, own)
+        items = [w for w in writes if w.split(".", 1)[0] not in CONTEXT]
+        globals_ = [w for w in writes if w.startswith("GLOBAL.")]
+        if items:
+            notes.append("A képernyőre visszaírja: " + ", ".join(typed(items, model)) + ".")
+        if globals_:
+            notes.append("GLOBAL-értéket ír: " + ", ".join(globals_) + ".")
+    calls = outside_calls(sources, model, framework or ())
+    if calls:
+        shown = ", ".join(calls[:MAX_OUTSIDE_CALLS]) + (f" és még {len(calls) - MAX_OUTSIDE_CALLS}"
+                                                         if len(calls) > MAX_OUTSIDE_CALLS else "")
+        notes.append("Nem a modul kódja (adatbázis-rutin vagy nem csatolt könyvtár, a forrása itt nincs): "
+                     + shown + ". Ha a feladat ad rá metódust, azt hívd; különben ne találd ki, mit "
+                     "csinál: írd a MISSING alá.")
+    state = package_state(sources, model)
+    if state:
+        notes.append("Forms-csomagváltozó (a Forms a hívások között megőrzi, a Java-szolgáltatás nem): "
+                     + ", ".join(state) + ". Ezen a kódon belül helyi változó; ha egy másik hívás olvassa, "
+                     "írd a NOTES alá.")
+    return notes
 
 
 MAX_SQL_HINTS = 8

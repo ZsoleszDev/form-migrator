@@ -446,7 +446,7 @@ class Builder:
                 mappings=[]
                 for child in lov:
                     if canonical(child.tag)=='lovcolumnmapping':
-                        cr=self.reader(child); column=cr.read('ColumnName'); ret=cr.read('ReturnItem')
+                        cr=self.reader(child); column=cr.read('ColumnName') or cr.read('Name'); ret=cr.read('ReturnItem')
                         mappings.append({'column':column or '', 'return_item':ret,'title_key':self.text(self.module+'.lov.'+name(rg)+'.column'+str(len(mappings))+'.title',cr.read('Title')), 'display_width':cr.read('DisplayWidth')})
                 if any(not mapping['column'] for mapping in mappings): self.issue('MISSING_LOV_COLUMN',item['owner'],'LOVColumnMapping.ColumnName kötelező.')
                 if not mappings: self.issue('MISSING_LOV_MAPPING',item['owner'],'LOVColumnMapping nélkül nem ismert a visszatérő érték/oszlop.')

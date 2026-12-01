@@ -174,6 +174,10 @@ def hook_body(trigger: dict, model: dict, catalog: dict | None = None, indent: s
     notes = ["Bemenet/kimenet: a rekord (row.<mező>), üzenet: context.message(...), hiba: context.abort() vagy kivétel."]
     notes += framework_note(source, catalog, trigger.get("framework_calls"))
     sections = [(trigger["owner"] + " / " + trigger["event"], source)] + unit_sections(source, model)
+    from .ai_frames import code_facts
+    # the record is the hook's screen: its items are row fields, so only the code's outside calls and package state
+    notes += code_facts([code for _, code in sections], model, trigger.get("block"), trigger.get("framework_calls"),
+                        screen=False)
     if (model.get("options") or {}).get("backend_trigger_mode") == "ai":
         # The trigger's SQL as native SQL with named parameters (ai_frames): what the hook runs through the EntityManager.
         from .ai_frames import sql_hints

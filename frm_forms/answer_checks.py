@@ -128,6 +128,11 @@ def native_queries(code: str, constants: dict | None = None) -> list[NativeQuery
                     value_end = statement_end(mask, declared[-1].end())
                     sql = literal_text(code, mask, declared[-1].end(), value_end)
                     local = name if sql is not None else None
+                    # String sql = LOV_INPTIP_SQL; - the constant's statement under another name
+                    alias = re.fullmatch(r"\s*(?:this\s*\.\s*|[A-Z][\w$]*\s*\.\s*)?([A-Za-z_$][\w$]*)\s*",
+                                         mask[declared[-1].end():value_end])
+                    if sql is None and alias and constants and alias.group(1) in constants:
+                        sql, constant = constants[alias.group(1)], alias.group(1)
         end = statement_end(mask, closing + 1)
         query = NativeQuery(sql, set_calls(code, mask, closing + 1, end), span=(opening + 1, closing),
                             constant=constant, variable=local, literal=sql is not None and constant is None)

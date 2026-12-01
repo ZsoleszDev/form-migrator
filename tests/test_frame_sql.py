@@ -288,6 +288,81 @@ class FrameConstantTests(unittest.TestCase):
         self.assertIn("createNativeQuery(LOV_LOV_STATUSZ_SQL)", correction)
 
 
+USER_LOV_ANSWER = """```java
+// SERVICE
+public RtLovResultDto lovLovStatusz(UserDto user, RtLovRequestDto request) throws Exception {
+    return log1x(log, RtConstants.LOV_LOV_STATUSZ_NAME, user, null, () -> {
+        String term = request.getTerm();
+        int limit = CommonMigrateTools.LovQuery.limit(request.getLimit());
+        String sql = LOV_LOV_STATUSZ_SQL;
+        List<Object[]> rows = entityManager.createNativeQuery(sql)
+            .setParameter("term", CommonMigrateTools.SqlValues.bind(term != null ? term.toUpperCase(Locale.ROOT) : null))
+            .setParameter("limit", limit)
+            .setParameter("p0", LovQuery.text(request.getParameters(), "RENDELES.STATUSZ"))
+            .getResultList();
+        return new RtLovResultDto(CommonMigrateTools.LovQuery.rows(rows, "ME_KERT_ERTEK", "ME_KNEV_NEV"));
+    });
+}
+```"""
+
+
+class LovMappingTests(unittest.TestCase):
+    """The LOV's display column as Forms2XML writes it, and a hint that names only the parameters its SQL has."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        cls.root = Path(cls.temp.name)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.temp.cleanup()
+
+    def module(self, mapping):
+        text = form().decode("utf-8").replace('<LOVColumnMapping ColumnName="ME_KERT_ERTEK" ReturnItem="RENDELES.STATUSZ"/>',
+                                              mapping)
+        folder = Path(tempfile.mkdtemp(dir=self.root))
+        (folder / "form.xml").write_text(text, encoding="utf-8")
+        (folder / "c.json").write_text(json.dumps({"AWU_AZON": "00123", "java_company_imports": CL_IMPORTS,
+                                                   "backend_trigger_mode": "ai"}))
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            assert main(["migrate", str(folder / "form.xml"), "--screen", "--module", "rt", "--config",
+                         str(folder / "c.json"), "--out", str(folder / "module")]) == 0
+        output = folder / "module"
+        task = next(t for t in engine.prepare_workspace(output)["tasks"] if t["method"] == "lovLovStatusz")
+        packet = json.loads((output / engine.AREA / "tasks" / (task["id"] + ".json")).read_text())
+        return output, task, packet
+
+    def test_the_column_of_a_forms2xml_mapping_is_its_name(self):
+        # <LOVColumnMapping Name="..."> (Forms2XML): the typed-text filter is there, and so is :term in the hint
+        _, _, packet = self.module('<LOVColumnMapping Name="ME_KERT_ERTEK" Title="Kód" DisplayWidth="60" '
+                                   'ReturnItem="RENDELES.STATUSZ"/>')
+        self.assertEqual(frame_sql.parameters(frame_sql.statements(packet)[0]["sql"]), ["p0", "term", "limit"])
+        self.assertIn("UPPER(lov.ME_KERT_ERTEK) LIKE UPPER(:term)", packet["existing_method"])
+        self.assertIn("// Paraméterek: :term = request.", packet["existing_method"])
+
+    def test_without_a_filter_the_hint_names_no_term_and_a_stray_bind_goes(self):
+        # A display column the SQL cannot filter on (an expression): no :term in the statement, none in the hint.
+        output, task, packet = self.module('<LOVColumnMapping Name="UPPER(ME_KNEV_NEV)" DisplayWidth="60" '
+                                           'ReturnItem="RENDELES.STATUSZ"/>')
+        self.assertEqual(frame_sql.parameters(frame_sql.statements(packet)[0]["sql"]), ["p0", "limit"])
+        region = packet["existing_method"]
+        self.assertIn("// SQL (a rekordcsoport lekérdezése):", region)
+        self.assertNotIn(":term", region)
+        # The reported answer: its :term bind would fail at run time ("Could not locate named parameter [term]")
+        client = ai.MethodClient({"lovLovStatusz": USER_LOV_ANSWER})
+        with patch("frm_forms.ollama.opener", return_value=client):
+            result = engine.propose(output, task["id"], engine.Options())
+        self.assertEqual((result["status"], len(client.requests)), ("proposal", 1), result["extraction"])
+        self.assertTrue(any('"term"' in w for w in result["extraction"]["warnings"]), result["extraction"])
+        engine.apply_proposal(output, result["id"], reviewed=True)
+        method = ai.method_text((output / "backend/DPS/RtServiceImpl.java").read_text(encoding="utf-8"), "lovLovStatusz")
+        self.assertNotIn('setParameter("term"', method)
+        self.assertNotIn("String term", method)  # nothing reads it any more (PMD)
+        if shutil.which("java"):
+            compile_dps(self, output, Path(tempfile.mkdtemp(dir=self.root)), cls="Rt")
+
+
 class CrudFrameTests(unittest.TestCase):
     """The default DTO format, a data endpoint with two statements: the lock and the UPDATE."""
 

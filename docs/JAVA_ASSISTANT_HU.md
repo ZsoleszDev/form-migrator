@@ -61,7 +61,8 @@ semmit nem kezd el benne (sem helyőrzőt, sem félig lefordított kódot), mert
 public ActionResult onCtrlPbLezar(UserDto user, ActionRequest request) throws Exception {
     return log1x(log, RendelesConstants.ON_CTRL_PB_LEZAR_NAME, user, null, () -> {
         //region Eredeti Forms-kód: CTRL.PB_LEZAR / WHEN-BUTTON-PRESSED
-        // A képernyő ezeket küldi: RENDELES.ID, RENDELES.STATUSZ.
+        // A képernyő ezeket küldi: RENDELES.ID (szám), RENDELES.STATUSZ (szöveg).
+        // A képernyőre visszaírja: RENDELES.STATUSZ (szöveg).
         // SQL: UPDATE rendeles SET statusz = 'L' WHERE id = :id — :id = RENDELES.ID
         // --- CTRL.PB_LEZAR / WHEN-BUTTON-PRESSED
         // DECLARE
@@ -92,7 +93,25 @@ A trigger régiójában a trigger teljes kódja és a hívott helyi eljárások/
 pedig utasításonként az SQL: az `INTO` nélkül, a Forms-kötések nevesített paraméterként, a forrásukkal
 (`row.mező`, `BLOKK.MEZŐ`, `GLOBAL.X`) és az eredmény helyével. A tipp ugyanaz az utasítás, mint a
 kommentben, csak nevesített paraméterekkel; legfeljebb nyolc sor, a többit csak megszámolja. A keret (aláírás,
-DTO, log1x, tranzakció, hívási pont) végleges; az AI csak a törzset írja meg, a régió marad. Amíg egy végpont
+DTO, log1x, tranzakció, hívási pont) végleges; az AI csak a törzset írja meg, a régió marad.
+
+A kommentben a kód szövegén túl az is áll, amit a modell a kódból nehezen vagy csak hibásan rakna össze
+(`frm_forms/ai_frames.py`, `code_facts`):
+
+- **A képernyő értékei típussal** (gombnál): `RENDELES.ID (szám)`, `RENDELES.DATUM (dátum)`, `CTRL.SZURO (szöveg)`.
+  Ebből tudja, hogy `PlsqlValues.number`, `datetime` vagy `text` olvassa.
+- **Amit a képernyőre visszaír** (gombnál), a kód sorrendjében: az értékadás (`:B.I := …`), a `SELECT`/`FETCH … INTO
+  :B.I`, a `COPY(x, 'B.I')` és a hívott helyi eljárásoké is (például egy csomageljárás `:RENDELES.OSSZEG := …`
+  sora). A `GLOBAL`-értékek külön sorban vannak. A lekérdezőgomb sorokat ad vissza, a hook a rekordját írja: ott
+  nincs ilyen sor.
+- **A modulon kívüli hívások** (gombnál és hooknál): ami nem Forms- vagy SQL-beépítés, nem a form vagy egy csatolt
+  könyvtár programegysége, és nem maga a kód deklarálja. Ide tartozik a zárójel nélküli csomaghívás és -változó is
+  (`IF ank_jog.irhat THEN`), az SQL-utasításokon és a szöveges literálokon kívül. A kódjuk nem látszik, ezért a
+  modell nem találhatja ki, mit csinálnak: ha a feladat ad rájuk metódust, azt hívja, különben a MISSING alá írja.
+  Az Oracle-csomagok (`DBMS_`, `UTL_` …) és a keretrendszer hívásai (`qms$`, `cg$`) nincsenek a listában.
+- **A Forms-csomagváltozók** (gombnál és hooknál), azzal, hogy a kód írja, olvassa vagy mindkettő
+  (`RENDELES_PKG.G_UTOLSO (írja)`). A Forms a hívások között megőrzi őket, a Java-szolgáltatás nem: a kódon belül
+  helyi változó lesz belőlük, és ha egy másik hívás olvassa, a modell a NOTES alá írja. Amíg egy végpont
 törzse üres, a ServiceImpl nem fordul le (a lambda nem ad vissza értéket): a modult akkor kell használatba venni,
 amikor minden törzs elkészült. A rekordtriggerek hookjai (`private void`) üresen is fordulnak. Modulszintű kapcsoló
 (`MODULE_REVIEWED`) nincs: hogy mikor kész a modul, azt a fejlesztő dönti el.
@@ -431,7 +450,13 @@ Most (`frm_forms/frame_sql.py`):
   osztály elején, soronként, a megjegyzések megtartásával (`"...\n" + "..."`), külön kommentár nélkül. A megtartott
   `//region AI-feladat` tippekben az ilyen SQL helyén ezután a konstans neve áll (`// 2. Zárolás: UPDATE_X_LOCK_SQL
   (:mező = original.mező) …`), így az SQL nem szerepel kétszer a fájlban. A már legenerált modulok is így
-  működnek, újragenerálás nélkül.
+  működnek, újragenerálás nélkül. A konstans helyi néven is az (`String sql = LOV_INPTIP_SQL;`): az ellenőrzések
+  és a kötések javítása a konstans utasítását nézi.
+- **A LOV tippje csak azt a paramétert nevezi meg, amely az SQL-jében van.** A beírt szövegre szűrés (`:term`) a LOV
+  megjelenített oszlopán fut: ez az oszlopleképezés első látható oszlopa. A Forms2XML ezt a leképezés `Name`
+  attribútumában adja, a `ColumnName` csak néha van meg; a migrátor mindkettőt olvassa, a minősített nevet
+  (`V_M_KODERT.ME_KERT_ERTEK`) a select-lista címkéjére rövidíti. Ha a szűrés így sem írható fel (például egy
+  kifejezés az oszlop), az SQL-ben nincs `:term`, és a tippben sem.
 - **Összehasonlítás Oracle szerint.** Tokenenként történik, a megjegyzéseket úgy hagyja el, ahogy az Oracle, és nem
   számít a kis- és nagybetű, a sortörés vagy az alias előtti `AS`. Ami Oracle szerint ugyanaz az utasítás, az
   átmegy, és a modell kódjában úgy marad, ahogy írta.
