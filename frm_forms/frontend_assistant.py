@@ -64,7 +64,8 @@ RULES = """Rules:
    (columns, structures, options) stays a plain `readonly` field.
 3. Same behaviour: keep every HTTP call (URL, verb, body, params), every method name (the template, the form
    structures and other components call them), the order of the steps, the messages and the toasts. Do not add
-   features, do not remove error handling.
+   features, do not remove error handling. The form block sees a structure change only when the structure is
+   replaced as a whole: keep the FBU calls (FBU.modifyStructure ...) that do it.
 4. Keep every `__FRM_KEEP_n__` placeholder exactly where it is: the migrator puts the original value back. Keep every
    `/* frm-input:ID */ (expression) /* /frm-input:ID */` pair with its expression.
 5. Readable code: precise types instead of `any` where the code shows them, `readonly` where possible, clear local

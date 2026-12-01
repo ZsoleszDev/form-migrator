@@ -142,8 +142,9 @@ class ScreenCode:
                           lov['columns'][0]['column'] if lov['columns'] else '')
             value = 'row[' + sq(column.upper()) + ']' if column else 'Object.values(row)[0]'
             self.complete[owner] = method
-            # The form block takes its structure as a signal input: it sees a new array, not a change inside the old one
-            # (the rows came back, the list stayed empty). The item gets a new object, the others stay as they are.
+            # The form block shows a change of its structure only when the whole structure is replaced: a changed
+            # item inside it, even in a new array, left the list empty (the rows came back). The company's FBU
+            # (wf-structure) builds the replacement; the other items stay as they are.
             self.methods.append(
                 f'  // {owner} értéklistája ({name}): a beírt szövegre szűrt sorok a mező javaslatai.\n'
                 f'  protected {method}(event: {{ query?: string }}): void {{\n'
@@ -151,9 +152,10 @@ class ScreenCode:
                 '      const suggestions = ((res?.rows ?? []) as Record<string, unknown>[]).map(row => ({\n'
                 f"        label: Object.values(row).filter(v => v != null && v !== '').join(' – '), value: {value},\n"
                 '      }));\n'
-                '      // új tömb: az űrlapblokk signal-inputja csak az új referenciát veszi észre\n'
-                f'      this.structures[{sq(region)}] = (this.structures[{sq(region)}] ?? []).map(s =>\n'
-                f"        s['ownId'] === {sq(owner)} ? {{ ...s, suggestions }} : s);\n"
+                '      // az űrlapblokk csak a teljesen felülírt szerkezetet veszi észre: FBU.modifyStructure cseréli le\n'
+                f'      this.structures[{sq(region)}] = FBU.modifyStructure(this.structures[{sq(region)}] ?? [], \'ownId\', '
+                f'{sq(owner)},\n'
+                "        'suggestions', suggestions);\n"
                 '    });\n'
                 '  }')
 

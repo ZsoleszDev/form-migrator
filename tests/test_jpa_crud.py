@@ -120,9 +120,10 @@ class JpaCrudTests(unittest.TestCase):
         method = screen[screen.index('protected onStatuszComplete('):]
         method = method[:method.index('\n  }\n')]
         self.assertIn("this.lovLovstatusz({ term: event?.query ?? '', parameters: {} }).subscribe(res => {", method)
-        # a new array: the form block's structure is a signal input, a change inside the old array is not seen
-        self.assertIn("this.structures['rendeles'] = (this.structures['rendeles'] ?? []).map(s =>\n"
-                      "        s['ownId'] === 'RENDELES.STATUSZ' ? { ...s, suggestions } : s);", method)
+        # the form block shows only a structure replaced as a whole: the company's FBU builds the new one
+        self.assertIn("this.structures['rendeles'] = FBU.modifyStructure(this.structures['rendeles'] ?? [], 'ownId', "
+                      "'RENDELES.STATUSZ',\n        'suggestions', suggestions);", method)
+        self.assertIn('// TODO: importáld a saját csomagodból: ServiceBase, WFF, FBU (java-imports.json).', screen)
         self.assertNotIn("item['suggestions'] =", method)
         self.assertIn("value: row['KOD'],", method)  # the column the LOV returns into the item
 

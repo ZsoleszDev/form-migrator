@@ -1,5 +1,10 @@
 # Következő változat (a 4.35 után) — minden metódust az AI ír a service-ben, tippekkel; entity és üres repository; valódi mentés, Forms-sorrend
 
+- **A LOV javaslatai tényleg megjelennek az autocomplete-ben.** A LOV-végpont válasza megjött, a lista mégis üres
+  maradt. Az űrlapblokk csak a teljesen felülírt struktúrát veszi észre, a benne módosított mezőt nem (az új tömb
+  sem volt elég). Most a céges `FBU.modifyStructure` (`wf-structure`) cseréli le a régió struktúráját. Az `FBU` a
+  `java-imports.json`-ból kapja az importját, vagy a többi céges névvel együtt TODO-sorban áll. A frontend
+  AI-átírás szabálya is kimondja, hogy ezek a hívások maradnak.
 - **Az AI-metódus kommentje többet mond el a Forms-kódról.** A gomb kommentje a képernyő értékeit típussal adja
   (`RENDELES.ID (szám)`), és külön sorban felsorolja, mit ír vissza a képernyőre. A hívott helyi eljárások
   értékadásai is benne vannak: ezt a modell a csomag kódjából eddig gyakran nem rakta össze. A gomb és a hook
