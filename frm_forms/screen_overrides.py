@@ -36,6 +36,8 @@ def validate(value, columns=12):
         if not isinstance(rule.get('reason'), str) or not rule['reason'].strip(): fail(owner + ': reason szükséges.')
         if not isinstance(rule.get('source_fingerprint'), str) or not re.fullmatch(r'[0-9a-f]{64}', rule['source_fingerprint']):
             fail(owner + ': az elemzési sablonból származó SHA-256 source_fingerprint szükséges.')
+        if edits.get('widget') == 'autocomplete':
+            edits['widget'] = 'select'  # the earlier LOV widget: a LOV item is a select now
         for key, entry in edits.items():
             if key == 'widget' and (not isinstance(entry, str) or entry not in WIDGETS): fail(owner + ': ismeretlen widget.')
             if key in {'readonly', 'enabled'} and type(entry) is not bool: fail(owner + ': ' + key + ' boolean szükséges.')
@@ -92,12 +94,10 @@ def apply(item, rule):
         widget = edits['widget']; v = item['validation']
         if widget == 'checkbox' and (not item['checked'] or not item['unchecked'] or item['checked'] == item['unchecked']):
             raise MigrationError('SCREEN_OVERRIDE_WIDGET: checkboxhoz eltérő CheckedValue/UncheckedValue szükséges: ' + item['owner'])
-        if widget in {'select', 'radio', 'multiselect'} and not item['options']:
+        if widget in {'select', 'radio', 'multiselect'} and not item['options'] and not (widget == 'select' and item['lov']):
             raise MigrationError('SCREEN_OVERRIDE_WIDGET: listaopciók hiányoznak: ' + item['owner'])
-        if widget == 'autocomplete' and not item['lov']:
-            raise MigrationError('SCREEN_OVERRIDE_WIDGET: LOVName hiányzik: ' + item['owner'])
-        if item['lov'] and widget != 'autocomplete':
-            raise MigrationError('SCREEN_OVERRIDE_WIDGET: a LOV-ot használó mező autocomplete maradjon: ' + item['owner'])
+        if item['lov'] and widget != 'select':
+            raise MigrationError('SCREEN_OVERRIDE_WIDGET: a LOV-ot használó mező lenyíló lista (select) marad: ' + item['owner'])
         item['representation'] = ('boolean' if widget == 'checkbox' else 'date' if widget in {'date', 'datetime'} else
             'string-array' if widget == 'multiselect' else
             ('safe-integer' if v['precision'] is not None and v['precision'] <= 15 and v['scale'] == 0 else 'decimal-string') if widget == 'number' else 'string')

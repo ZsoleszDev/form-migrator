@@ -38,12 +38,12 @@ class ScreenTests(unittest.TestCase):
     def test_fadlek_keeps_three_regions_nine_columns_and_checkbox_evidence(self):
         out, plan, source = self.generate(ROOT / 'review-output/fadlek/analysis/source.xml')
         # The Headstart LOV button beside the code field is folded into the
-        # autocomplete's own opener, which then takes over its columns.
+        # dropdown's own opener, which then takes over its columns.
         self.assertEqual([(s['block'], s['mode'], len(s['items'])) for s in plan['sections']],
                          [('V_ELEK_ADLAP', 'form', 5), ('AIT', 'table', 9), ('CGNV$W01_1', 'form', 2)])
         self.assertEqual([i['col'] for i in plan['sections'][0]['items']], [3, 9, 4, 4, 4])
         self.assertEqual([(f['owner'], f['target'], f['target_widget']) for f in plan['folded_buttons']],
-                         [('V_ELEK_ADLAP.UBI_INPTIP_KOD2', 'V_ELEK_ADLAP.UBI_INPTIP_KOD', 'autocomplete')])
+                         [('V_ELEK_ADLAP.UBI_INPTIP_KOD2', 'V_ELEK_ADLAP.UBI_INPTIP_KOD', 'select')])
         self.assertNotIn('UBI_INPTIP_KOD2', source)
         self.assertIn("labelText: 'Lekérdezés'", source); self.assertNotIn('btnLabel', source)
         self.assertEqual(plan['sections'][1]['records'], 15)
@@ -113,8 +113,10 @@ class ScreenTests(unittest.TestCase):
         self.assertEqual(sum(i['col'] + i['col_before'] + i['col_after'] for i in plan['sections'][0]['items']), 12)
         self.assertEqual(plan['folded_buttons'][0]['ignored'], ["copy ('0', 'GLOBAL.save_mouse_record')"])
         self.assertNotIn('CODE_BTN', source)
-        self.assertIn("ownId: 'B.CODE', formControlName: 'code', labelText: 'Kód', col: '3', dropdown: true, optionLabel: 'label', "
-                      "optionValue: 'value', suggestions: [] }", source)  # no backend (frontend-only): no search method
+        # a LOV item is a dropdown (no autocomplete); no backend (frontend-only): nothing loads its options
+        self.assertIn("{ type: 'dropdown', ownId: 'B.CODE', formControlName: 'code', labelText: 'Kód', col: '3', options: [], "
+                      "optionLabel: 'label', optionValue: 'value' }", source)
+        self.assertNotIn('autocomplete', source)
         self.assertFalse(plan['actions'])
 
     def test_list_button_is_kept_when_its_trigger_does_more_or_target_has_no_opener(self):
@@ -414,7 +416,7 @@ class ScreenTests(unittest.TestCase):
           <Block Name="B"><Item Name="NAME" ItemType="Display Item"/></Block><LOV Name="L" RecordGroupName="RG"><LOVColumnMapping ColumnName="NAME" ReturnItem="B.NAME"/></LOV>
           <RecordGroup Name="RG" RecordGroupQuery="SELECT NAME FROM T WHERE ID=:A.CODE"/></FormModule>''')
         self.assertEqual(plan['lookups'][0]['return_items'], ['B.NAME'])
-        self.assertIn("ownId: 'A.CODE', formControlName: 'code', labelText: 'CODE', col: '12', dropdown: true", source)
+        self.assertIn("{ type: 'dropdown', ownId: 'A.CODE', formControlName: 'code', labelText: 'CODE', col: '12', options: []", source)
 
 
 if __name__ == '__main__': unittest.main()

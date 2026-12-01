@@ -142,12 +142,12 @@ Itemek: 17. ItemType attribútumból: 17/17; heurisztikából: 0/17.
 
 | Widget | Darab |
 |---|---:|
-| autocomplete | 1 |
 | button | 1 |
 | checkbox | 1 |
 | datetime | 2 |
 | display | 3 |
 | number | 1 |
+| select | 1 |
 | text | 8 |
 
 ### Nem támogatott itemek

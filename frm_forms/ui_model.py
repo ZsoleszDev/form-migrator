@@ -143,7 +143,7 @@ class Builder:
         if canonical(str(unit or '')) not in factors:
             self.issue('REAL_UNIT_REQUIRED',form.owner,'RealUnit kötelező és csak explicit támogatott egység fogadható el: '+str(unit))
         return {'system':'real','unit':unit,'units_per_inch':factors.get(canonical(str(unit or '')))}
-    def options(self,element,prefix,widget):
+    def options(self,element,prefix,widget,lov=''):
         result=[]; seen=set()
         for child in element:
             if canonical(child.tag) not in {'listitemelement','radiobutton'}: continue
@@ -154,7 +154,7 @@ class Builder:
             result.append({'value':val,'label_key':self.text(prefix+'.option'+str(len(result)),label,allow_empty=True),
                            'enabled':r.boolean('Enabled',True),'visible':r.boolean('Visible',True)})
             r.finish()
-        if widget in {'select','multiselect','radio'} and not result: self.issue('MISSING_OPTIONS',prefix,'Statikus listához / rádiócsoporthoz nincsenek opciók.')
+        if widget in {'select','multiselect','radio'} and not result and not lov: self.issue('MISSING_OPTIONS',prefix,'Statikus listához / rádiócsoporthoz nincsenek opciók.')
         return result
     def validations(self,r,widget):
         maximum=r.integer('MaximumLength',None,1); fixed=r.read('FixedLength',False)
@@ -209,7 +209,7 @@ class Builder:
         lov=r.read('LOVName','')
         if lov:
             if widget not in {'text','number','select'}: self.issue('INVALID_LOV_WIDGET',owner,'LOVName nem kapcsolható ehhez a widgethez: '+widget)
-            widget='autocomplete'
+            widget='select'  # a dropdown whose options the LOV endpoint loads
         if widget=='unsupported': self.issue('UNSUPPORTED_ITEM',owner,typ['reason'],item=original,canvas=r.read('CanvasName',''),item_type=typ['item_type'])
         elif typ['type_source']=='inferred': self.issue('INFERRED_ITEM_TYPE',owner,typ['reason'],severity='review')
         validation=self.validations(r,widget)
@@ -245,10 +245,10 @@ class Builder:
             import datetime
             try: datetime.datetime.fromisoformat(initial)
             except ValueError: self.issue('UNSUPPORTED_DATE_INITIAL',owner,'Csak ISO formájú statikus dátum InitialValue támogatott.')
-        options=self.options(element,prefix+'.'+key,widget)
+        options=self.options(element,prefix+'.'+key,widget,lov)
         if any(not option['enabled'] for option in options):
             self.issue('UNSUPPORTED_DISABLED_OPTION',owner,'Az opciószintű tiltás céges FormBlock szerződése nem ismert; nem hagyjuk figyelmen kívül.')
-        if widget in {'select','radio'} and initial not in {None,''} and initial not in {o['value'] for o in options}: self.issue('INVALID_OPTION_INITIAL',owner,'InitialValue nincs az opciók között.')
+        if widget in {'select','radio'} and not lov and initial not in {None,''} and initial not in {o['value'] for o in options}: self.issue('INVALID_OPTION_INITIAL',owner,'InitialValue nincs az opciók között.')
         if widget=='multiselect' and initial: self.issue('MULTISELECT_INITIAL',owner,'A többértékű InitialValue XML-kódolásához explicit adapter kell.')
         text_keys=self.texts(r,prefix+'.'+key)
         if not (text_keys['prompt'] or text_keys['label']): text_keys['label']=self.text(prefix+'.'+key+'.label',original)

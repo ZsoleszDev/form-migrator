@@ -1,6 +1,14 @@
 # Következő változat (a 4.35 után) — minden metódust az AI ír a service-ben, tippekkel; entity és üres repository; valódi mentés, Forms-sorrend
 
-- **A LOV javaslatai tényleg megjelennek az autocomplete-ben.** A LOV-végpont válasza megjött, a lista mégis üres
+- **A LOV-os mező lenyíló lista, autocomplete nincs.** Az autocomplete kikerült a választható widgetek közül (a
+  modell, a widgettérkép, a képernyő-felülbírálás és a régi generátorok is). A LOV-os mező `select` (`type: 'dropdown'`),
+  az opciói a LOV-végpont sorai. A `load<Mező>Options` kéri le őket beírt szöveg nélkül, legfeljebb 500 sort, amikor a
+  mező régiója elkészül, és újra, ha a LOV egy paraméterként olvasott képernyőmezője változik. Újra csak változott
+  paraméterrel kér, ezért az űrlapblokk újrakibocsátott FormGroupja nem okoz ciklust. Az opciókat az `FBU.modifyStructure`
+  teszi a mezőre. Egy korábbi `autocomplete` felülbírálás vagy widgettérkép-bejegyzés `select`-ként érvényes. A
+  migrációs jegyzet a LOV-végpontot már hívottnak mutatja, a mező hosszkorlátját pedig teljesítettnek (csak a lista
+  értékei választhatók).
+- **A LOV-lista elemei tényleg megjelennek a mezőben.** A LOV-végpont válasza megjött, a lista mégis üres
   maradt. Az űrlapblokk csak a teljesen felülírt struktúrát veszi észre, a benne módosított mezőt nem (az új tömb
   sem volt elég). Most a céges `FBU.modifyStructure` (`wf-structure`) cseréli le a régió struktúráját. Az `FBU` a
   `java-imports.json`-ból kapja az importját, vagy a többi céges névvel együtt TODO-sorban áll. A frontend

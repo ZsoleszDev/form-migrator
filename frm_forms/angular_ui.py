@@ -112,18 +112,17 @@ export function makeStructure(spec: UiBlockSpec, items: UiItem[], values: Record
       structure.optionLabel = 'label'; structure.optionValue = 'value';
     }
     if (item.lov) {
-      structure.suggestions = []; structure.optionLabel = 'label'; structure.optionValue = 'value';
-      let latest = 0;
-      structure.completeMethod = async (event: {query: string}) => {
-        if (!event || typeof event.query !== 'string') throw new Error('Invalid autocomplete event');
-        const ticket = ++latest;
-        const choices = await lookup(item.lov!.endpoint_id!, event.query, toOracleRow(spec, values));
-        if (ticket !== latest) return;
-        if (!Array.isArray(choices) || choices.some(c => !c || typeof c.label !== 'string' || !Object.hasOwn(c, 'value') || !c.columns)) throw new Error('Invalid LOV adapter response');
-        if (new Set(choices.map(c => c.value)).size !== choices.length) throw new Error('Duplicate LOV option value');
-        let cache = lovChoices.get(values); if (!cache) { cache = new Map(); lovChoices.set(values, cache); }
-        cache.set(item.key, choices); structure.suggestions = choices; changed();
-      };
+      // LOV-os lenyíló lista: az opciók a LOV-végpont szűretlen sorai, rekordonként egyszer betöltve.
+      const cache = lovChoices.get(values) ?? new Map<string, LookupOption[]>(); lovChoices.set(values, cache);
+      structure.options = cache.get(item.key) ?? []; structure.optionLabel = 'label'; structure.optionValue = 'value';
+      if (!cache.has(item.key)) {
+        cache.set(item.key, []);
+        void lookup(item.lov!.endpoint_id!, '', toOracleRow(spec, values)).then(choices => {
+          if (!Array.isArray(choices) || choices.some(c => !c || typeof c.label !== 'string' || !Object.hasOwn(c, 'value') || !c.columns)) throw new Error('Invalid LOV adapter response');
+          if (new Set(choices.map(c => c.value)).size !== choices.length) throw new Error('Duplicate LOV option value');
+          cache.set(item.key, choices); changed();
+        });
+      }
     }
     return structure;
   });

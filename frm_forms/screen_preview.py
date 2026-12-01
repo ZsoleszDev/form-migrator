@@ -9,8 +9,7 @@ from __future__ import annotations
 
 from html import escape
 
-WIDGET_HINT = {'number': '0', 'date': 'éééé.hh.nn', 'datetime': 'éééé.hh.nn óó:pp', 'password': '••••••',
-               'autocomplete': 'keresés…'}
+WIDGET_HINT = {'number': '0', 'date': 'éééé.hh.nn', 'datetime': 'éééé.hh.nn óó:pp', 'password': '••••••'}
 CSS = """
 *{box-sizing:border-box}body{margin:0;font:13px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#1f2937;background:#f3f4f6}
 header{padding:14px 20px;background:#fff;border-bottom:1px solid #e5e7eb}header h1{margin:0;font-size:17px}
@@ -61,8 +60,8 @@ def control(item: dict) -> str:
     hint = WIDGET_HINT.get(widget, '')
     if widget == 'select':
         classes.append('pick')
-        hint = (item.get('options') or [{'label': ''}])[0]['label']
-    if widget in {'autocomplete', 'date', 'datetime'} or item.get('lov'):
+        hint = 'értéklista…' if item.get('lov') else (item.get('options') or [{'label': ''}])[0]['label']
+    if widget in {'date', 'datetime'}:
         classes.append('pick')
     if widget == 'number':
         classes.append('num')

@@ -84,7 +84,7 @@ class UiPipelineTests(unittest.TestCase):
         s,r,c=m['blocks'][0]['items'];self.assertEqual(len(s['options']),2);self.assertEqual(r['options'][0]['value'],'Y');self.assertEqual(c['checkbox']['other_values'],'unchecked')
     def test_7_lov_declaration_and_original_sql_no_backend_implementation(self):
         out,m=self.good('<Item Name="S" ItemType="Text Item" LOVName="LOOK"/>',extra='<LOV Name="LOOK" RecordGroupName="RG"><LOVColumnMapping Name="M" ColumnName="CODE" ReturnItem="B.S" Title="Kód"/></LOV><RecordGroup Name="RG" RecordGroupQuery="SELECT CODE FROM T WHERE X=:B.S"/>')
-        lov=m['blocks'][0]['items'][0]['lov'];self.assertEqual(m['blocks'][0]['items'][0]['widget'],'autocomplete')
+        lov=m['blocks'][0]['items'][0]['lov'];self.assertEqual(m['blocks'][0]['items'][0]['widget'],'select')
         self.assertEqual((out/lov['sql_file']).read_text(),'SELECT CODE FROM T WHERE X=:B.S\n');self.assertIsNone(m['endpoints'][0]['path']);self.assertTrue(m['endpoints'][0]['declaration_only'])
         # The LOV is the Java assistant's frame: the record group's query with the typed-text filter and the bind of
         # B.S, run through the service's EntityManager (no repository, no JDBC); the query stays in the analysis too.

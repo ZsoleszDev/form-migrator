@@ -1,6 +1,6 @@
 """Validation coverage shared by the screen emitter and migration notes."""
 
-TEXT_WIDGETS = {'text', 'textarea', 'password', 'display', 'autocomplete'}
+TEXT_WIDGETS = {'text', 'textarea', 'password', 'display'}
 CONTROL_WIDGETS = TEXT_WIDGETS | {'number', 'date', 'datetime', 'checkbox', 'select', 'multiselect', 'radio'}
 PROPERTIES = {
     'required': 'Required', 'maximum_length': 'MaximumLength', 'fixed_length': 'FixedLength',
@@ -24,6 +24,8 @@ def validation_coverage(item, mode):
                 target = 'FormBlock binary checkbox: értéke mindig true vagy false.' if widget == 'checkbox' else 'FormBlock.validator.'
             elif key in {'maximum_length', 'fixed_length', 'minimum_length'} and widget in TEXT_WIDGETS:
                 status = 'implemented'; target = 'FormBlock minLenght/maxLenght.'
+            elif key in {'maximum_length', 'fixed_length', 'minimum_length', 'case'} and widget == 'select':
+                status = 'implemented'; target = 'Lenyíló lista: csak a lista értékei választhatók.'
             elif key in {'minimum', 'maximum'} and widget == 'number' and item['representation'] == 'safe-integer':
                 status = 'implemented'; target = 'FormBlock min/max.'
             elif key in {'minimum', 'maximum', 'precision', 'scale'} and widget == 'number':

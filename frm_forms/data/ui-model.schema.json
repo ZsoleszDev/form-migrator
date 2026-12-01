@@ -855,33 +855,6 @@
                   ],
                   "additionalProperties": false
                 },
-                "autocomplete": {
-                  "type": "object",
-                  "properties": {
-                    "type": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    },
-                    "props": {
-                      "type": "object",
-                      "additionalProperties": {
-                        "type": "boolean"
-                      }
-                    },
-                    "exact_decimal_type": {
-                      "type": "string"
-                    },
-                    "adapter": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type"
-                  ],
-                  "additionalProperties": false
-                },
                 "button": {
                   "type": "object",
                   "properties": {
@@ -1029,7 +1002,6 @@
                 "select",
                 "multiselect",
                 "radio",
-                "autocomplete",
                 "button",
                 "display",
                 "image",
@@ -1138,7 +1110,6 @@
             "select",
             "multiselect",
             "radio",
-            "autocomplete",
             "button",
             "display",
             "image",

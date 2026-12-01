@@ -161,7 +161,7 @@ def uncalled(w: dict) -> list[dict]:
                       else 'nincs gomb, amely lekérdezné (Forms: indításkor vagy más eseményben): a fejlesztő hívja'
                       if target in w['screen_keys'] else 'a blokk nincs a generált képernyőn')
         elif kind == 'lov':
-            reason = 'a LOV-mező javaslatainak betöltése fejlesztői feladat (completeMethod)'
+            reason = 'a LOV-mező opcióinak betöltése fejlesztői feladat (a mező nincs a képernyő űrlapjain)'
         elif kind == 'commit':
             reason = 'a képernyőn nincs menthető űrlapblokk'
         else:
@@ -179,7 +179,7 @@ def notes(w: dict | None) -> list[str]:
              'A `this.url(...)` argumentuma a végpont neve úgy, ahogy a CL használja: rákeresve a CL-ben, a DPS-ben, '
              'a WBS-ben és a komponensben is megtalálható.', '',
              '| Metódus | Hívás | CL-konstans | Használja |', '|---|---|---|---|']
-    use = {'search': 'lekérdezés (gomb)', 'list': 'lekérdezés (gomb)', 'lov': 'LOV-keresés (fejlesztő köti be)', 'action': 'gomb',
+    use = {'search': 'lekérdezés (gomb)', 'list': 'lekérdezés (gomb)', 'lov': 'a LOV-os lenyíló lista opciói', 'action': 'gomb',
            'commit': 'mentés (`save()`)'}
     uncalled_methods = {u['method'] for u in w.get('uncalled') or []}
     for e in w['endpoints']:

@@ -64,7 +64,7 @@ GLOBAL_COPY = re.compile(r"copy\s*\(\s*'[^']*'\s*,\s*'global\.[a-z0-9_$#]+'\s*\)
 # A prompt made only of range punctuation sits between two fields in Forms.
 SEPARATOR = re.compile(r'[-\u2013\u2014/~:.]{1,3}')
 # Widgets whose own control already carries a list opener.
-OPENER_WIDGETS = {'autocomplete', 'select', 'multiselect', 'date', 'datetime'}
+OPENER_WIDGETS = {'select', 'multiselect', 'date', 'datetime'}
 
 
 def list_opener(body):
@@ -196,7 +196,7 @@ def trigger_audit(form, catalog, skipped_blocks):
 
 
 FALSE_WORDS = {'false', 'no', 'n', '0'}
-LENGTH_WIDGETS = {'text', 'textarea', 'password', 'autocomplete'}
+LENGTH_WIDGETS = {'text', 'textarea', 'password'}
 
 
 def apply_field_lengths(sections, lengths, notices):
@@ -392,7 +392,8 @@ def build_screen(resolution, ui, module, config):
             if config['screen_infer_widgets'] and not repeated and not spacer:
                 listval = next((get(props(t), 'TriggerText') for t in node if tag(t) == 'trigger'
                                 and get(props(t), 'Name').upper() == 'KEY-LISTVAL'), '')
-                if framework.date_picker(listval, catalog) and widget in {'text', 'autocomplete', 'date', 'datetime'}:
+                if framework.date_picker(listval, catalog) and (widget in {'text', 'date', 'datetime'}
+                                                               or widget == 'select' and get(p, 'LOVName')):
                     date_picker = True
                     mask = get(p, 'FormatMask').upper()
                     target = 'datetime' if any(x in mask for x in ('HH', 'MI', 'SS')) else 'date'

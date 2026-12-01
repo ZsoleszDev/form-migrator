@@ -63,7 +63,7 @@ A szabályokat a FormBlock tulajdonságai adják (validator, minLenght/maxLenght
 
 | Mező | Forrás property | Érték | Lefedettség | Megvalósítás / teendő |
 |---|---|---|---|---|
-| V_ELEK_ADLAP.UBI_INPTIP_KOD | MaximumLength | 10 | Megvalósítva | FormBlock minLenght/maxLenght. |
+| V_ELEK_ADLAP.UBI_INPTIP_KOD | MaximumLength | 10 | Megvalósítva | Lenyíló lista: csak a lista értékei választhatók. |
 | V_ELEK_ADLAP.UBI_INPTIP_KOD_NEV | MaximumLength | 80 | Megvalósítva | FormBlock minLenght/maxLenght. |
 | AIT.AIT_TIPUS | MaximumLength | 10 | Adapter szükséges | Csak olvasható táblázat: a szabályt és formázást a szerkesztő/backend adapterben kell átvenni. |
 | AIT.AIT_STATUS | MaximumLength | 1 | Adapter szükséges | Csak olvasható táblázat: a szabályt és formázást a szerkesztő/backend adapterben kell átvenni. |
@@ -115,7 +115,7 @@ A gomb metódusa (`on<Gomb>Click()`) a felismert lépések kérését küldi (ex
 
 ## LOV bekötés
 
-A LOV-os mező autocomplete (`dropdown`, üres `suggestions`), a LOV-végpontnak saját metódusa van (`lov<Név>`), amelyet a mező `completeMethod`-ja hív meg a beírt szöveggel és a rekordcsoport Forms-paramétereivel; a sorok a mező javaslatai. Az űrlapblokk csak a teljesen felülírt szerkezetet veszi észre, ezért a javaslatokat a céges `FBU.modifyStructure` (wf-structure) teszi a mezőre. A LOV további ReturnItem mezőinek kitöltése fejlesztői feladat. Az alábbi SQL és paraméterek dokumentáció; nem böngészőből végrehajtandó kód.
+A LOV-os mező lenyíló lista (`dropdown`); az opciói a LOV-végpont sorai (`lov<Név>`, szűrés nélkül, a rekordcsoport Forms-paramétereivel). A `load<Mező>Options` tölti be, amikor a mező régiója elkészül, és újra, ha egy paraméterként olvasott képernyőmező értéke változik. Az űrlapblokk csak a teljesen felülírt szerkezetet veszi észre, ezért az opciókat a céges `FBU.modifyStructure` (wf-structure) teszi a mezőre. A LOV további ReturnItem mezőinek kitöltése fejlesztői feladat. Az alábbi SQL és paraméterek dokumentáció; nem böngészőből végrehajtandó kód.
 
 ### INPTIP — V_ELEK_ADLAP.UBI_INPTIP_KOD
 
@@ -173,7 +173,7 @@ Minden végpontnak saját metódusa van a komponensben: `this.http.<ige>(this.ur
 |---|---|---|---|
 | `aitUpdate` | `PUT this.url('ait/update')` | `TesztConstants.AIT_UPDATE_PATH` | a képernyő nem hívja (lásd lent) |
 | `aitSearch` | `POST this.url('ait/query/search')` | `TesztConstants.AIT_SEARCH_PATH` | lekérdezés (gomb) |
-| `lovInptip` | `POST this.url('lov/inptip')` | `TesztConstants.LOV_INPTIP_PATH` | a képernyő nem hívja (lásd lent) |
+| `lovInptip` | `POST this.url('lov/inptip')` | `TesztConstants.LOV_INPTIP_PATH` | a LOV-os lenyíló lista opciói |
 | `commitForm` | `POST this.url('commit')` | `TesztConstants.COMMIT_FORM_PATH` | a képernyő nem hívja (lásd lent) |
 
 ### Végpontok, amelyeket a képernyő nem hív
@@ -183,7 +183,6 @@ Nem hiba: a backend kész, de a generált képernyő nem hívja őket. Ha egyik 
 | Metódus | Művelet | Blokk / gomb | Miért nem hívja |
 |---|---|---|---|
 | `aitUpdate` | update | `AIT` | a blokk nem űrlapként jelenik meg: a mentést a fejlesztő köti be |
-| `lovInptip` | lov | `INPTIP` | a LOV-mező javaslatainak betöltése fejlesztői feladat (completeMethod) |
 | `commitForm` | commit | `@FORM` | a képernyőn nincs menthető űrlapblokk |
 
 Mentés (create/update/delete): a metódusok elkészülnek, de a Forms COMMIT-szemantikája (több rekord, sorrend, hibakezelés) miatt a mentést a fejlesztő köti be; a komponens nem ment automatikusan.
