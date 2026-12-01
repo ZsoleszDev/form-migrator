@@ -41,7 +41,7 @@ def screen_field(out: Path, name: str) -> str | None:
 
 
 # The company names the generated files use from the host project (TODO imports in the generated code).
-COMPANY_NAMES = ('ServiceBase', 'WFF', 'ToastService', 'FormBlocksComponent', 'FormBlock')
+COMPANY_NAMES = ('ServiceBase', 'WFF', 'FBU', 'ToastService', 'FormBlocksComponent', 'FormBlock')
 STUBS = Path(__file__).with_name('ts_stubs')
 # The tsconfig of a new Angular CLI project (ng new): the flags a developer's project compiles the screens with.
 ANGULAR_CLI_OPTIONS = {'strict': True, 'noImplicitOverride': True, 'noPropertyAccessFromIndexSignature': True,
@@ -89,8 +89,8 @@ def ngc_check(out: Path, ngc: str) -> tuple[int, str]:
                     '@Component({', '@Component({\n  schemas: [NO_ERRORS_SCHEMA],')
                 path.write_text(text, encoding='utf-8')
         (work / 'tsconfig.json').write_text(json.dumps({
-            'compilerOptions': {**ANGULAR_CLI_OPTIONS, 'outDir': str(work / 'dist'), 'baseUrl': str(work),
-                                'paths': {'@openng/optimus-ui/*': ['optimus/*']}},
+            'compilerOptions': {**ANGULAR_CLI_OPTIONS, 'outDir': str(work / 'dist'), 'rootDir': str(work),
+                                'paths': {'@openng/optimus-ui/*': ['./optimus/*']}},  # relative to the tsconfig
             'angularCompilerOptions': {'strictTemplates': True, 'strictInjectionParameters': True,
                                        'strictInputAccessModifiers': True},
             'files': files}))

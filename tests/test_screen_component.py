@@ -151,7 +151,7 @@ class ScreenComponentTests(unittest.TestCase):
         self.assertIn("    { field: 'cikk', header: 'Cikk', width: '45.45%' },", screen)  # the backend DTO field names
         self.assertNotRegex(screen, r'<frm-|Frm[A-Z]')
         self.assertFalse((self.simple / 'frontend/wf-table.ts').exists())  # no table: no wf-table.ts
-        self.assertIn('// TODO: importáld a saját csomagodból: ServiceBase, WFF (java-imports.json).', screen)
+        self.assertIn('// TODO: importáld a saját csomagodból: ServiceBase, WFF, FBU (java-imports.json).', screen)  # FBU: the LOV
 
     def test_wf_table_passes_the_p_table_api_and_the_templates(self):
         source = wf_table_source()

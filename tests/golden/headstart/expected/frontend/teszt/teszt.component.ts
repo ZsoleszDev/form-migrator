@@ -4,7 +4,7 @@ import { HttpClient } from '@angular/common/http';
 import { FormGroup } from '@angular/forms';
 import { EMPTY, catchError, tap } from 'rxjs';
 // TODO: importáld a saját csomagodból: ToastService (config: toast_service_import_path).
-// TODO: importáld a saját csomagodból: ServiceBase, WFF (java-imports.json).
+// TODO: importáld a saját csomagodból: ServiceBase, WFF, FBU (java-imports.json).
 import { WfTable } from '../wf-table';
 // TODO: importáld a saját csomagodból: FormBlocksComponent és FormBlock.Structure.
 
@@ -119,9 +119,9 @@ export class TesztComponent extends ServiceBase {
       const suggestions = ((res?.rows ?? []) as Record<string, unknown>[]).map(row => ({
         label: Object.values(row).filter(v => v != null && v !== '').join(' – '), value: row['KOD'],
       }));
-      // új tömb: az űrlapblokk signal-inputja csak az új referenciát veszi észre
-      this.structures['vElekAdlap'] = (this.structures['vElekAdlap'] ?? []).map(s =>
-        s['ownId'] === 'V_ELEK_ADLAP.UBI_INPTIP_KOD' ? { ...s, suggestions } : s);
+      // az űrlapblokk csak a teljesen felülírt szerkezetet veszi észre: FBU.modifyStructure cseréli le
+      this.structures['vElekAdlap'] = FBU.modifyStructure(this.structures['vElekAdlap'] ?? [], 'ownId', 'V_ELEK_ADLAP.UBI_INPTIP_KOD',
+        'suggestions', suggestions);
     });
   }
 

@@ -509,7 +509,7 @@ def generate(resolution, ui, output, config, module, discovery):
         head.append('import { ' + toast_symbol + ' } from ' + sq(config['toast_service_import_path']) + ';')
     else:
         head.append('// TODO: importáld a saját csomagodból: ' + toast_symbol + ' (config: toast_service_import_path).')
-    company = ['ServiceBase'] + (['WFF'] if re.search(r'\bWFF\.', body) else [])
+    company = ['ServiceBase'] + [name for name in ('WFF', 'FBU') if re.search(r'\b' + name + r'\.', body)]
     head.append('// TODO: importáld a saját csomagodból: ' + ', '.join(company) + ' (java-imports.json).')
     if tables:
         head.append("import { WfTable } from '" + WF_TABLE_IMPORT + "';")
@@ -743,7 +743,8 @@ def notes(plan, discovery, config):
     if plan['lookups']:
         lines += ['', '## LOV bekötés', '', 'A LOV-os mező autocomplete (`dropdown`, üres `suggestions`), a LOV-végpontnak saját metódusa van '
                   '(`lov<Név>`), amelyet a mező `completeMethod`-ja hív meg a beírt szöveggel és a rekordcsoport Forms-paramétereivel; '
-                  'a sorok a mező javaslatai. A LOV további ReturnItem mezőinek kitöltése fejlesztői feladat. '
+                  'a sorok a mező javaslatai. Az űrlapblokk csak a teljesen felülírt szerkezetet veszi észre, ezért a javaslatokat '
+                  'a céges `FBU.modifyStructure` (wf-structure) teszi a mezőre. A LOV további ReturnItem mezőinek kitöltése fejlesztői feladat. '
                   'Az alábbi SQL és paraméterek dokumentáció; nem böngészőből végrehajtandó kód.', '']
         for l in plan['lookups']:
             lines += ['### ' + l['name'] + ' — ' + l['owner'], '', 'Rekordcsoport: `' + l.get('record_group', '') + '`. Paraméterek: ' + ', '.join('`' + p + '`' for p in l['parameters']), '',
