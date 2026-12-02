@@ -350,6 +350,10 @@ A fordító nem látja a natív lekérdezések hibáit, ezért ezeket a migráto
   megadott sorrendben hívja. A lista lapozása kétféleképp is írható (`OFFSET … FETCH` az SQL-ben, vagy
   `setFirstResult`/`setMaxResults`), ezért ott csak a blokk lekérdezése kötelező. Az elvárt SQL és a hívások a
   `backend-plan.json` végpontjának `contract` mezőjében vannak.
+- **A LOV sorainak oszlopnevei:** a képernyő a LOV sorait oszlopnév szerint olvassa (a lenyíló lista értéke a mezőbe
+  visszaadott oszlop: `row['KOD']`). Ezért a LOV-metódus válaszában minden oszlopnév pontosan, nagybetűvel szerepel
+  (`new LovResult(LovQuery.rows(rows, "KOD", "NEV"))`). Ha egy hiányzik vagy más alakú (`"kod"`), pontos javítási kérés
+  megy vissza. A nevek a `contract.columns`-ban vannak.
 
 ### Kívülről jövő értékek: java-variables.json és a futáskor összerakott SQL
 

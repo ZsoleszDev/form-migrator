@@ -276,8 +276,10 @@ az érintett kliensmetódusok kifejezett kivételt dobnak. Ezek listája: `analy
 A céges alaposztályok szolgáltatás-/kliensinjektálását, naplózását és URL-kezelését használjuk.
 
 A frontendhez a `RestResponseDto` tényleges JSON-mezői és a WBS menüútvonalának értéke
-még nem ismert. A `--screen` képernyő alapból `events` módban készül; a hostadapternek a riportban
-megadott relatív műveletútvonalakat kell meghívnia és kibontania a céges válaszburkolót.
+még nem ismert. A `--screen` képernyő a választ a `migrationData`-val bontja ki: a boríték alatti
+objektumot veszi, amelyben a válasz várt mezői vannak, a boríték mezőneveitől függetlenül. A régi
+(nem `--screen`) képernyőnél a hostadapternek kell meghívnia a riportban megadott relatív
+műveletútvonalakat és kibontania a céges válaszburkolót.
 Az `integration_ready: false` erre és a hostillesztésre utal, nem hiányzó DPS/WBS osztályokra.
 ''')
     return contract

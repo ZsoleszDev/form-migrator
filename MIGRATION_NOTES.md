@@ -1,5 +1,13 @@
 # Következő változat (a 4.35 után) — minden metódust az AI ír a service-ben, tippekkel; entity és üres repository; valódi mentés, Forms-sorrend
 
+- **Céges módban a képernyő a válaszborítékból olvas: a LOV-lista nem üres.** A WBS a választ `RestResponseDto`
+  borítékban adja, az adat egy szinttel lejjebb van. A képernyő a `res.rows`-t olvasta, ezért a LOV-lista üres
+  maradt, holott a `WFF.debug` kiírta a sorokat. A lekérdező gomboknál ezt eddig csak egy TODO jelezte. Most minden
+  válaszolvasás (lekérdezés, LOV, mentés, gombválasz) a `migrationData` segéden megy át. Ez a boríték alatti
+  objektumot adja, amelyben a válasz várt mezői vannak, a boríték mezőneveitől függetlenül; boríték nélkül maga a
+  válasz. A Java asszisztensnél új ellenőrzés figyeli, hogy a LOV-metódus pontosan azokkal az oszlopnevekkel adja a
+  sorokat, amelyekkel a képernyő olvassa (`LovQuery.rows(rows, "KOD", "NEV")`); eltérésnél javítási kérés megy
+  vissza.
 - **A LOV-os mező lenyíló lista, autocomplete nincs.** Az autocomplete kikerült a választható widgetek közül (a
   modell, a widgettérkép, a képernyő-felülbírálás és a régi generátorok is). A LOV-os mező `select` (`type: 'dropdown'`),
   az opciói a LOV-végpont sorai. A `load<Mező>Options` kéri le őket beírt szöveg nélkül, legfeljebb 500 sort, amikor a

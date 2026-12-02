@@ -159,6 +159,24 @@ class JpaCrudTests(unittest.TestCase):
             run = subprocess.run([tsc, '-p', str(work / 'tsconfig.json')], capture_output=True, text=True, timeout=180)
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
+    def test_in_the_company_envelope_every_answer_is_read_from_its_data_part(self):
+        # The company's WBS answers in RestResponseDto, whose field names the migrator does not know: the screen finds the
+        # object holding the answer's fields (the LOV rows were empty while the debug log showed them).
+        from test_company_cl import CL_IMPORTS
+        out = generate(self.root, REPLICA, 'boritek', AWU_AZON='00123', java_company_imports=CL_IMPORTS)
+        screen = next((out / 'frontend').rglob('*.component.ts')).read_text(encoding='utf-8')
+        self.assertNotIn('RestResponseDto-borítékban jön', screen)  # no TODO left: the screen reads it
+        method = screen[screen.index('protected loadStatuszOptions(): void {'):]
+        self.assertIn("parameters }).subscribe(response => {\n      const res = this.migrationData(response, 'rows');\n"
+                      "      const rows = (res?.rows ?? []) as Record<string, unknown>[];", method)
+        self.assertIn("const res = this.migrationData(response, 'rows');", screen.split('protected migrationQuery(', 1)[1])
+        self.assertIn("const res = this.migrationData(response, 'rowsRendeles', 'blocks', 'messages', 'commands', 'globals');",
+                      screen)
+        self.assertIn("    res = this.migrationData(res, 'blocks', 'messages', 'commands', 'globals');", screen)
+        self.assertIn('  protected migrationData(response: unknown, ...fields: string[]): any {', screen)
+        plain = (self.out / 'frontend/felmeres/felmeres.component.ts').read_text(encoding='utf-8')
+        self.assertNotIn('migrationData', plain)  # the migrator's own backend answers the DTO itself
+
     def test_the_select_list_names_the_lov_columns(self):
         self.assertEqual(select_labels('SELECT DISTINCT kod, t.nev AS megnevezes, nvl(a, b) x FROM t WHERE a = (SELECT 1 FROM dual)'),
                          ['KOD', 'MEGNEVEZES', 'X'])

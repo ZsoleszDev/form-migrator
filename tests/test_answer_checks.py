@@ -54,6 +54,18 @@ class NativeQueryTests(unittest.TestCase):
                                          'var rows = entityManager.createNativeQuery(sql + where).getResultList();'), [])
         self.assertEqual(checks.problems('return page(entityManager.createNativeQuery("SELECT 1 FROM T WHERE X = :x"));'), [])
 
+    def test_a_lov_answers_its_rows_by_the_column_names_the_screen_reads(self):
+        contract = {"sql": [], "calls": [], "columns": ["KOD", "NEV"]}
+        good = 'return new LovResult(LovQuery.rows(rows, "KOD", "NEV"));'
+        self.assertEqual(checks.problems(good, contract), [])
+        for wrong in ('return new LovResult(LovQuery.rows(rows, "kod", "nev"));',  # the dropdown's row['KOD'] is undefined
+                      'return new LovResult(LovQuery.rows(rows, "KOD"));'):
+            problems = self.english(wrong, contract)
+            self.assertEqual(len(problems), 1, wrong)
+            self.assertIn('return new LovResult(LovQuery.rows(rows, "KOD", "NEV"))', problems[0])
+        hungarian = checks.problems('return new LovResult(LovQuery.rows(rows, "KOD"));', contract)[0][0]
+        self.assertIn("nincsenek: NEV", hungarian)
+
     def test_the_statement_and_the_hooks_of_the_task(self):
         altered = self.english(CREATE.replace("(:id, :code, :name)", "(:id, :code, NULL)").replace('.setParameter("name", row.name)', ""),
                                CONTRACT)

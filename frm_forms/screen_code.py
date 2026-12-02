@@ -21,6 +21,7 @@ from .common import name
 from .ts_code import IDENTIFIER, key as ts_key, member, record, sq, tsv
 
 QUERY_LIMIT = 200
+ACTION_FIELDS = ('blocks', 'messages', 'commands', 'globals')  # ActionResult: what a backend action answers
 LOV_LIMIT = 500  # CommonMigrateTools.LovQuery.MAX_LIMIT: a dropdown shows the whole list
 CONTROL = {'text', 'textarea', 'password', 'display', 'number', 'date', 'datetime', 'checkbox', 'select', 'radio'}
 # Focus moves of a button: no web equivalent, nothing to do.
@@ -29,9 +30,10 @@ NAVIGATION_STEPS = {'goItem', 'nextRecord', 'previousRecord', 'firstRecord', 'la
 # Members of the component (and of ServiceBase) the endpoint methods must not shadow.
 RESERVED = {'migrationParameter', 'migrationInputText', 'constructor', 'url', 'http', 'toast', 'toastLife', 'labels', 'router', 'route', 'modName', 'forms', 'structures', 'onFormGroupGenerated',
             'onRowAction', 'save', 'windowVisible', 'canvasVisible', 'activeContentCanvas', 'applyActionResult', 'migrationQuery',
-            'migrationMoreRows', 'migrationLoaded', 'migrationChanges', 'migrationInvalid', 'migrationLovRequests'}
+            'migrationMoreRows', 'migrationLoaded', 'migrationChanges', 'migrationInvalid', 'migrationLovRequests',
+            'migrationData'}
 # Local names of a method: a region's values never take them.
-LOCALS = {'res', 'row', 'error', 'body'}
+LOCALS = {'res', 'row', 'error', 'body', 'response'}
 LINE = 120  # a longer request is written one block per line
 
 
@@ -142,6 +144,7 @@ class ScreenCode:
                           lov['columns'][0]['column'] if lov['columns'] else '')
             value = 'row[' + sq(column.upper()) + ']' if column else 'Object.values(row)[0]'
             self.called.add(lov['call'])
+            answer, unwrap = self.answer('rows')
             self.lov_loads.setdefault(region, []).append((method, []))
             self.more_rows = True  # a list cut at LOV_LIMIT says so (migrationMoreRows)
             for source, _ in binds:
@@ -162,7 +165,8 @@ class ScreenCode:
                 '      return;\n'
                 '    }\n'
                 f'    this.migrationLovRequests[{sq(owner)}] = request;\n'
-                f"    this.{lov['call']}({{ term: '', limit: {LOV_LIMIT}, parameters }}).subscribe(res => {{\n"
+                f"    this.{lov['call']}({{ term: '', limit: {LOV_LIMIT}, parameters }}).subscribe({answer} => {{\n"
+                + ''.join('      ' + line + '\n' for line in unwrap) +
                 '      const rows = (res?.rows ?? []) as Record<string, unknown>[];\n'
                 '      const options = rows.map(row => ({\n'
                 f"        label: Object.values(row).filter(v => v != null && v !== '').join(' – '), value: {value},\n"
@@ -185,7 +189,8 @@ class ScreenCode:
                  '  // A többi utasítás és a :GLOBAL értékek (res.globals) a fejlesztő döntése.',
                  '  protected applyActionResult(res: any, answer?: (button: string) => void): void {']
         if self.envelope:
-            lines.append('    // TODO: a válasz RestResponseDto-borítékban jön: a blocks/messages/commands a boríték adatmezőjében van.')
+            self.data_helper = True
+            lines.append('    res = this.migrationData(res, ' + ', '.join(sq(f) for f in ACTION_FIELDS) + ');')
         if controls:
             entries = ', '.join(sq(o) + ': [' + sq(r) + ', ' + sq(k) + ']' for o, (r, k) in controls.items())
             lines += ['    const controls: Record<string, [string, string]> = { ' + entries + ' };',
@@ -334,8 +339,6 @@ class ScreenCode:
     def subscribe(self, request: list[str], block: str) -> list[str]:
         """The request of a query: its rows into the block's table, or the first row into the block's form."""
         show = []
-        if self.envelope:
-            show.append('// TODO: a válasz RestResponseDto-borítékban jön: a rows a boríték adatmezőjében van.')
         if block in self.table_blocks:
             show.append(f'this.{self.table_name(block)}Rows = res.rows ?? [];')
             show.append(f'this.migrationMoreRows({sq(block)}, res);')  # PageResult.hasMore: never a silent cut
@@ -347,7 +350,8 @@ class ScreenCode:
             self.more_rows = True
         if not [line for line in show if not line.startswith('//')]:
             return [f'// TODO: a(z) {block} blokk nincs a képernyőn: az eredményt kézzel kell megjeleníteni.'] + request[:-1] + [request[-1] + '.subscribe();']
-        return request[:-1] + [request[-1] + '.subscribe(res => {'] + ['  ' + line for line in show] + ['});']
+        answer, unwrap = self.answer('rows')
+        return request[:-1] + [request[-1] + '.subscribe(' + answer + ' => {'] + ['  ' + line for line in unwrap + show] + ['});']
 
     def show_record(self, block: str, row: str) -> list[str]:
         """The record (or null) into the block's form regions, as their controls hold it; a saved block remembers it.
@@ -592,14 +596,15 @@ class ScreenCode:
         head = ['// TODO: nincs a képernyőn: ' + ', '.join(missing) + '.'] if missing else []
         if parameters or missing:
             head.append('// Bemeneti bekötések és kézi feladatok: analysis/input-bindings.json (Java asszisztens).')
-        if self.envelope:
-            head.append('// TODO: a válasz RestResponseDto-borítékban jön: a mentett rekordok a boríték adatmezőjében vannak.')
         shown = []  # the saved records (re-read, with their generated keys): the screen shows them, a next save updates them
         for block, spec in commit['blocks'].items():
             rows = 'res' + member(spec['result'])
             shown += [f'if ({rows}?.length) {{', f'  const row = {rows}[0];', *('  ' + l for l in self.show_record(block, 'row')), '}']
         request = self.request(call, entries)
-        body.lines = head + request[:-1] + [request[-1] + '.subscribe(res => {'] + ['  ' + l for l in shown + ['this.applyActionResult(res);']] + ['});']
+        fields = [spec['result'] for spec in commit['blocks'].values()] + list(ACTION_FIELDS)
+        answer, unwrap = self.answer(*fields)
+        body.lines = (head + request[:-1] + [request[-1] + '.subscribe(' + answer + ' => {']
+                      + ['  ' + l for l in unwrap + shown + ['this.applyActionResult(res);']] + ['});'])
         self.methods.append('  // Mentés (Forms COMMIT_FORM): a változások egy kérésben; a backend egy tranzakcióban, Forms-sorrendben ment.\n'
                             '  protected save(): void {\n' + body.text() + '\n  }')
 
@@ -683,6 +688,30 @@ class ScreenCode:
         if controls.get('canvases'):
             fields.append('  protected readonly canvasVisible: Record<string, boolean> = ' + record(controls['canvases']) + ';')
         return fields
+
+    def answer(self, *fields: str) -> tuple[str, list[str]]:
+        """(the parameter of a subscribe callback, its first lines) so that the callback's answer is `res`: in the
+        company's response envelope (RestResponseDto) the payload is one level down, under a field name the migrator
+        does not know, so migrationData finds the object that holds the answer's fields."""
+        if not self.envelope:
+            return 'res', []
+        self.data_helper = True
+        return 'response', ['const res = this.migrationData(response, ' + ', '.join(sq(f) for f in fields) + ');']
+
+    def data_methods(self) -> list[str]:
+        """migrationData: the payload of the company's response envelope, found by the fields the answer has."""
+        if not getattr(self, 'data_helper', False):
+            return []
+        return ['''  // A céges válaszboríték (RestResponseDto) adatrésze: az az objektum, amelyben a válasz várt mezői vannak. Egy
+  // szinttel lejjebb keresi, a boríték mezőneveitől függetlenül; boríték nélkül maga a válasz, üres válaszra {}.
+  protected migrationData(response: unknown, ...fields: string[]): any {
+    const holds = (value: unknown): boolean => !!value && typeof value === 'object' && !Array.isArray(value)
+      && fields.some(field => field in (value as object));
+    if (!response || typeof response !== 'object') {
+      return {};
+    }
+    return Object.values(response).find(holds) ?? (holds(response) ? response : {});
+  }''']
 
     def more_rows_methods(self) -> list[str]:
         """migrationMoreRows: a query that left rows out (PageResult.hasMore) says so instead of a silent cut."""
