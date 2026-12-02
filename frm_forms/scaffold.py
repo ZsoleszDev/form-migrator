@@ -26,9 +26,8 @@ def generate(model, output, actions):
                 structure = {**mapping.get('props', {}), 'type': typ, 'ownId': item['owner'], 'labelText': label,
                     'formControlName': item['key'], 'startValue': None, 'disabled': True, 'readonly': True,
                     'col': str(max(1, min(rendering['layout_columns'], item['layout']['col']))), 'invisible': not item['visible']}
-                if widget in {'select', 'radio', 'multiselect', 'autocomplete'}:
+                if widget in {'select', 'radio', 'multiselect'}:
                     structure.update({'optionLabel': 'label', 'optionValue': 'value', 'options': []})
-                    if widget == 'autocomplete': structure['suggestions'] = []
                 plan['structures'].append(structure)
             plans.append(plan)
     type_import = ('import { FormBlock } from ' + jstr(rendering['form_block_type_import_path']) + ';\n') if rendering['emit_imports'] else '// TODO: import the configured FormBlock structure type from your host package.\n'

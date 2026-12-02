@@ -17,8 +17,8 @@ class ScreenConventionTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory(); self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
 
-    def run_screen(self, *extra, config=None, lengths=None, label='out'):
-        args = ['migrate', str(HEADSTART), '--screen', '--module', 'teszt', '--out', str(self.root / label), *extra]
+    def run_screen(self, *extra, config=None, lengths=None, label='out', source=HEADSTART):
+        args = ['migrate', str(source), '--screen', '--module', 'teszt', '--out', str(self.root / label), *extra]
         if config is not None:
             (self.root / (label + '-config.json')).write_text(json.dumps(config), encoding='utf-8')
             args += ['--config', str(self.root / (label + '-config.json'))]
@@ -55,7 +55,10 @@ class ScreenConventionTests(unittest.TestCase):
     def test_field_lengths_json_sets_min_and_max(self):
         lengths = {'version': 1, 'fields': {'ubiInptipKod': {'min': 2, 'max': 6}, 'V_ELEK_ADLAP.ubiInptipKodNev': {'max': 40},
                                             'nincsIlyen': {'max': 3}}}
-        code, err, out, source = self.run_screen(lengths=lengths)
+        # A LOV item is a dropdown, which has no length: the same field as a plain text field.
+        text_field = self.root / 'text-field.xml'
+        text_field.write_text(HEADSTART.read_text(encoding='utf-8').replace(' LOVName="INPTIP"', '', 1), encoding='utf-8')
+        code, err, out, source = self.run_screen(lengths=lengths, source=text_field)
         self.assertEqual(code, 0, err)
         definition = next(line for line in source.splitlines() if "formControlName: 'ubiInptipKod'" in line)
         self.assertIn('maxLenght: 6, minLenght: 2', definition)  # FormBlock properties (4.26: no validators of our own)

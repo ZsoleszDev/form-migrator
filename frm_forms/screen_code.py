@@ -21,15 +21,15 @@ from .common import name
 from .ts_code import IDENTIFIER, key as ts_key, member, record, sq, tsv
 
 QUERY_LIMIT = 200
-CONTROL = {'text', 'textarea', 'password', 'display', 'number', 'date', 'datetime', 'checkbox', 'select', 'radio',
-           'autocomplete'}
+LOV_LIMIT = 500  # CommonMigrateTools.LovQuery.MAX_LIMIT: a dropdown shows the whole list
+CONTROL = {'text', 'textarea', 'password', 'display', 'number', 'date', 'datetime', 'checkbox', 'select', 'radio'}
 # Focus moves of a button: no web equivalent, nothing to do.
 NAVIGATION_STEPS = {'goItem', 'nextRecord', 'previousRecord', 'firstRecord', 'lastRecord', 'nextBlock', 'previousBlock',
                     'nextItem', 'previousItem', 'listValues', 'enterQuery'}
 # Members of the component (and of ServiceBase) the endpoint methods must not shadow.
 RESERVED = {'migrationParameter', 'migrationInputText', 'constructor', 'url', 'http', 'toast', 'toastLife', 'labels', 'router', 'route', 'modName', 'forms', 'structures', 'onFormGroupGenerated',
             'onRowAction', 'save', 'windowVisible', 'canvasVisible', 'activeContentCanvas', 'applyActionResult', 'migrationQuery',
-            'migrationMoreRows', 'migrationLoaded', 'migrationChanges', 'migrationInvalid'}
+            'migrationMoreRows', 'migrationLoaded', 'migrationChanges', 'migrationInvalid', 'migrationLovRequests'}
 # Local names of a method: a region's values never take them.
 LOCALS = {'res', 'row', 'error', 'body'}
 LINE = 120  # a longer request is written one block per line
@@ -117,7 +117,7 @@ class ScreenCode:
                                                'text_expression': 'this.migrationInputText(' + expression + ')',
                                                'representation': item.get('representation', 'unknown')})
         self.queries = dict(self.w.get('queries', {}))
-        self.complete = {}  # autocomplete item -> the method that loads its LOV (lov_methods)
+        self.lov_loads = {}  # region -> [(LOV load method, [watched control keys])] (lov_methods)
         self.click = {}
         buttons = [i['owner'] for s in forms + tables for i in s['items'] if i['widget'] == 'button']
         short = [o.split('.', 1)[1] for o in buttons]
@@ -126,36 +126,52 @@ class ScreenCode:
             self.click[owner] = self.unique('on' + pascal(item if short.count(item) == 1 else owner) + 'Click')
 
     def lov_methods(self) -> None:
-        """The LOV of an autocomplete item: its completeMethod calls the LOV endpoint with the typed text and the
-        Forms binds of the record group, and the rows become the item's suggestions (value: the column the LOV
-        returns into the item, label: the row's columns)."""
+        """The LOV of a dropdown item: its options are the rows of the LOV endpoint (value: the column the LOV returns
+        into the item, label: the row's columns), asked with the Forms binds of the record group. They load when the
+        item's region is ready and again when a screen value the binds read changes (onFormGroupGenerated)."""
         lovs = self.w.get('lovs', {})
         for owner, (region, key, item) in self.controls.items():
             name = str(item.get('lov') or '').upper()
-            if item['widget'] != 'autocomplete' or name not in lovs:
+            if name not in lovs:
                 continue
             lov = lovs[name]
-            method = self.unique('on' + pascal(owner.split('.', 1)[1]) + 'Complete')
+            method = self.unique('load' + pascal(owner.split('.', 1)[1]) + 'Options')
             binds = [(b['source'], self.input_value(lov['call'], name, b['source'], 'parameters.' + b['source'])[0]) for b in lov['binds']]
             parameters = '{ ' + ', '.join(sq(source) + ': ' + value for source, value in binds) + ' }' if binds else '{}'
             column = next((c['column'] for c in lov['columns'] if c['returnItem'].upper() == owner.upper()),
                           lov['columns'][0]['column'] if lov['columns'] else '')
             value = 'row[' + sq(column.upper()) + ']' if column else 'Object.values(row)[0]'
-            self.complete[owner] = method
-            # The form block shows a change of its structure only when the whole structure is replaced: a changed
-            # item inside it, even in a new array, left the list empty (the rows came back). The company's FBU
-            # (wf-structure) builds the replacement; the other items stay as they are.
+            self.called.add(lov['call'])
+            self.lov_loads.setdefault(region, []).append((method, []))
+            self.more_rows = True  # a list cut at LOV_LIMIT says so (migrationMoreRows)
+            for source, _ in binds:
+                if source in self.controls:
+                    watched_region, watched_key, _ = self.controls[source]
+                    self.lov_loads.setdefault(watched_region, []).append((method, [watched_key]))
+            # The form block shows a change of its structure only when the whole structure is replaced (a changed item
+            # inside it, even in a new array, is not seen): the company's FBU (wf-structure) builds the replacement.
+            # A new structure makes the form block emit its FormGroup again: the request is asked again only when its
+            # parameters changed, so that never loops.
             self.methods.append(
-                f'  // {owner} értéklistája ({name}): a beírt szövegre szűrt sorok a mező javaslatai.\n'
-                f'  protected {method}(event: {{ query?: string }}): void {{\n'
-                f'    this.{lov["call"]}({{ term: event?.query ?? \'\', parameters: {parameters} }}).subscribe(res => {{\n'
-                '      const suggestions = ((res?.rows ?? []) as Record<string, unknown>[]).map(row => ({\n'
+                f'  // {owner} lenyíló listája ({name}): az opciók a LOV-végpont sorai (érték: a mezőbe visszaadott oszlop,\n'
+                '  // felirat: a sor oszlopai). Csak akkor kér újra, ha a lista paraméterei változtak.\n'
+                f'  protected {method}(): void {{\n'
+                f'    const parameters = {parameters};\n'
+                '    const request = JSON.stringify(parameters);\n'
+                f'    if (this.migrationLovRequests[{sq(owner)}] === request) {{\n'
+                '      return;\n'
+                '    }\n'
+                f'    this.migrationLovRequests[{sq(owner)}] = request;\n'
+                f"    this.{lov['call']}({{ term: '', limit: {LOV_LIMIT}, parameters }}).subscribe(res => {{\n"
+                '      const rows = (res?.rows ?? []) as Record<string, unknown>[];\n'
+                '      const options = rows.map(row => ({\n'
                 f"        label: Object.values(row).filter(v => v != null && v !== '').join(' – '), value: {value},\n"
                 '      }));\n'
+                f'      this.migrationMoreRows({sq(owner)}, {{ hasMore: rows.length >= {LOV_LIMIT} }});\n'
                 '      // az űrlapblokk csak a teljesen felülírt szerkezetet veszi észre: FBU.modifyStructure cseréli le\n'
                 f'      this.structures[{sq(region)}] = FBU.modifyStructure(this.structures[{sq(region)}] ?? [], \'ownId\', '
                 f'{sq(owner)},\n'
-                "        'suggestions', suggestions);\n"
+                "        'options', options);\n"
                 '    });\n'
                 '  }')
 
@@ -640,6 +656,9 @@ class ScreenCode:
         if self.saved_blocks:
             fields.append('  // A mentés (save) blokkonként ehhez a lekérdezett rekordhoz méri a képernyőt; ha nincs, új rekordot ment.\n'
                           '  protected readonly migrationLoaded: Record<string, Record<string, unknown> | null> = {};')
+        if self.lov_loads:
+            fields.append('  // A lenyíló listák utolsó LOV-kérésének paraméterei: újra csak változáskor kér.\n'
+                          '  protected readonly migrationLovRequests: Record<string, string> = {};')
         for section in self.tables:
             t = self.table_name(section['block'])
             columns = [i for i in section['items'] if i['widget'] not in {'button', 'image', 'unsupported', 'tree'} and not i.get('spacer')]
@@ -705,8 +724,18 @@ class ScreenCode:
     def form_group_method(self) -> str | None:
         if not self.forms:
             return None
-        return ('  // A FormBlock elkészítette a régió FormGroupját.\n'
-                '  protected onFormGroupGenerated(region: string, group: FormGroup): void {\n    this.forms[region] = group;\n  }')
+        lines = ['  // A FormBlock elkészítette a régió FormGroupját.',
+                 '  protected onFormGroupGenerated(region: string, group: FormGroup): void {', '    this.forms[region] = group;']
+        if self.lov_loads:
+            lines.append('    // A lenyíló listák opciói: betöltés, és újra, ha egy általuk olvasott mező értéke változik.')
+        for region, loads in sorted(self.lov_loads.items()):
+            lines.append(f'    if (region === {sq(region)}) {{')
+            for method in dict.fromkeys(m for m, _ in loads):
+                lines.append(f'      this.{method}();')
+            for method, keys in loads:
+                lines += [f'      group.get({sq(k)})?.valueChanges.subscribe(() => this.{method}());' for k in keys]
+            lines.append('    }')
+        return '\n'.join(lines + ['  }'])
 
     def constructor(self) -> str:
         lines = ['    super();']

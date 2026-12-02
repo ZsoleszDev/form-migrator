@@ -28,7 +28,7 @@ export class TesztComponent extends ServiceBase {
 
   protected readonly structures: Record<string, FormBlock.Structure[]> = {
     vElekAdlap: [
-      { type: 'autocomplete', ownId: 'V_ELEK_ADLAP.UBI_INPTIP_KOD', formControlName: 'ubiInptipKod', labelText: 'Adatlap típus', col: '3', maxLenght: 10, dropdown: true, optionLabel: 'label', optionValue: 'value', suggestions: [], completeMethod: (event: { query?: string }) => this.onUbiInptipKodComplete(event) },
+      { type: 'dropdown', ownId: 'V_ELEK_ADLAP.UBI_INPTIP_KOD', formControlName: 'ubiInptipKod', labelText: 'Adatlap típus', col: '3', options: [], optionLabel: 'label', optionValue: 'value' },
       { type: 'text', ownId: 'V_ELEK_ADLAP.UBI_INPTIP_KOD_NEV', formControlName: 'ubiInptipKodNev', labelText: 'Megnevezés', col: '9', readonly: true, maxLenght: 80 },
       { type: 'label', ownId: 'V_ELEK_ADLAP.L_URES_1', labelText: '', col: '12' },
       { type: 'calendar', ownId: 'V_ELEK_ADLAP.DATUM_TOL', formControlName: 'datumTol', labelText: 'Dátum', col: '5', dateFormat: 'yy.mm.dd', showIcon: true, showTime: true },
@@ -41,6 +41,9 @@ export class TesztComponent extends ServiceBase {
       { type: 'button', ownId: 'CGNV$W01_1.PB_RESZLETEK', labelText: 'Részletek', col: '2', colBefore: '10', btnSeverity: 'primary', onClick: () => this.onPbReszletekClick() },
     ],
   };
+
+  // A lenyíló listák utolsó LOV-kérésének paraméterei: újra csak változáskor kér.
+  protected readonly migrationLovRequests: Record<string, string> = {};
 
   // AIT: a táblázat oszlopai, sorai (a backend DTO-mezőivel) és a kiválasztott sor.
   protected readonly aitColumns = [
@@ -99,6 +102,10 @@ export class TesztComponent extends ServiceBase {
   // A FormBlock elkészítette a régió FormGroupját.
   protected onFormGroupGenerated(region: string, group: FormGroup): void {
     this.forms[region] = group;
+    // A lenyíló listák opciói: betöltés, és újra, ha egy általuk olvasott mező értéke változik.
+    if (region === 'vElekAdlap') {
+      this.loadUbiInptipKodOptions();
+    }
   }
 
   // CGNV$W01_1.PB_RESZLETEK
@@ -113,15 +120,24 @@ export class TesztComponent extends ServiceBase {
     });
   }
 
-  // V_ELEK_ADLAP.UBI_INPTIP_KOD értéklistája (INPTIP): a beírt szövegre szűrt sorok a mező javaslatai.
-  protected onUbiInptipKodComplete(event: { query?: string }): void {
-    this.lovInptip({ term: event?.query ?? '', parameters: {} }).subscribe(res => {
-      const suggestions = ((res?.rows ?? []) as Record<string, unknown>[]).map(row => ({
+  // V_ELEK_ADLAP.UBI_INPTIP_KOD lenyíló listája (INPTIP): az opciók a LOV-végpont sorai (érték: a mezőbe visszaadott oszlop,
+  // felirat: a sor oszlopai). Csak akkor kér újra, ha a lista paraméterei változtak.
+  protected loadUbiInptipKodOptions(): void {
+    const parameters = {};
+    const request = JSON.stringify(parameters);
+    if (this.migrationLovRequests['V_ELEK_ADLAP.UBI_INPTIP_KOD'] === request) {
+      return;
+    }
+    this.migrationLovRequests['V_ELEK_ADLAP.UBI_INPTIP_KOD'] = request;
+    this.lovInptip({ term: '', limit: 500, parameters }).subscribe(res => {
+      const rows = (res?.rows ?? []) as Record<string, unknown>[];
+      const options = rows.map(row => ({
         label: Object.values(row).filter(v => v != null && v !== '').join(' – '), value: row['KOD'],
       }));
+      this.migrationMoreRows('V_ELEK_ADLAP.UBI_INPTIP_KOD', { hasMore: rows.length >= 500 });
       // az űrlapblokk csak a teljesen felülírt szerkezetet veszi észre: FBU.modifyStructure cseréli le
       this.structures['vElekAdlap'] = FBU.modifyStructure(this.structures['vElekAdlap'] ?? [], 'ownId', 'V_ELEK_ADLAP.UBI_INPTIP_KOD',
-        'suggestions', suggestions);
+        'options', options);
     });
   }
 

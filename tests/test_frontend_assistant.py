@@ -137,7 +137,7 @@ class ReplicaTests(unittest.TestCase):
         self.assertGreater(small["whole"]["required_num_predict"], 4096)
         self.assertTrue(small["parts"]["fits"])
         self.assertEqual(small["recommended"], "parts")
-        self.assertEqual([r["kind"] for r in small["parts"]["requests"]], ["head", "methods", "methods"])
+        self.assertEqual([r["kind"] for r in small["parts"]["requests"]], ["head", "methods", "methods", "methods"])
         self.assertEqual(small["kept"], 1)  # the FormBlock structures stay with the migrator
         self.assertLess(small["sent_bytes"], small["bytes"])
         large = fa.plan(self.out, self.task["id"], engine.Options(**LARGE))
@@ -156,7 +156,7 @@ class ReplicaTests(unittest.TestCase):
         self.assertNotIn("ownId: 'CTRL.PB_KERES'", prompt)  # the structures are not sent
         self.assertIn("Signals for the state", prompt)
         parts, model = self.propose("parts", SMALL)
-        self.assertEqual((parts["status"], parts["calls"], len(model.requests)), ("proposal", 3, 3))
+        self.assertEqual((parts["status"], parts["calls"], len(model.requests)), ("proposal", 4, 4))
         head, methods = model.requests[0]["messages"][1]["content"], model.requests[1]["messages"][1]["content"]
         self.assertIn("Methods of the class (not shown, rewritten later):\n- rendelesList(offset = 0, limit = 200)", head)
         self.assertIn("- tetelRows (signal)\n- tetelSelection (signal)", methods)
@@ -214,7 +214,7 @@ class ReplicaTests(unittest.TestCase):
             return answer
 
         result, _ = self.propose("parts", SMALL, Model(lose_the_placeholder_and_a_method))
-        self.assertEqual((result["status"], result["calls"]), ("draft", 4))  # head, 2 tries of the 2nd part, 3rd part
+        self.assertEqual((result["status"], result["calls"]), ("draft", 5))  # head, 2 tries of the 2nd part, 3rd, 4th part
         self.assertTrue(any(p.startswith("2. rész (rendelesList") for p in result["problems"]), result["problems"])
         text = fa.proposal(self.out, result["id"])["text"]
         self.assertIn("  rendelesList(offset = 0, limit = 200) {", text)  # the original methods of that part stay

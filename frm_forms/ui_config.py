@@ -25,7 +25,7 @@ UI_DEFAULTS = {'screen_input_bindings': {'version': 1, 'bindings': {}}, 'emit_im
                # does); btnLabel belongs to the inputGroup add-on button.
                'screen_button_label_property': 'labelText',
                # A button whose trigger only does go_item + LIST_VALUES duplicates
-               # the opener that the target's own dropdown/autocomplete renders.
+               # the opener that the target's own dropdown renders.
                'screen_fold_list_buttons': True,
                # Editable list of Designer/Headstart objects; None = bundled catalog.
                'framework_catalog': None,
@@ -64,6 +64,8 @@ def widget_map(config):
     file = Path(config['widget_map']) if config.get('widget_map') else DATA / 'widget-map.json'
     try: value = json.loads(file.read_text(encoding='utf-8'))
     except (OSError, ValueError) as exc: raise MigrationError('WIDGET_MAP: ' + str(exc)) from exc
+    if isinstance(value, dict) and isinstance(value.get('widgets'), dict):
+        value['widgets'].pop('autocomplete', None)  # an earlier map: a LOV item is a select now
     if set(value) != {'version','contract','widgets'} or value['version'] != 1 or set(value['widgets']) != set(WIDGETS):
         raise MigrationError('WIDGET_MAP: version=1 és minden absztrakt widget explicit leképezése szükséges.')
     for key, entry in value['widgets'].items():

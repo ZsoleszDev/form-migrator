@@ -46,16 +46,18 @@ megy vissza a modellnek.
 - `FormBlocksComponent` (`<ank-form-block>`): `[formStructure]` input, `(formGroupGenerated)` output. A régiók
   szerkezete: `protected readonly structures: Record<string, FormBlock.Structure[]>`, a sablonban
   `structures['regio']`.
-- Egy `FormBlock.Structure` mezői például: `type` (`'text'`, `'autocomplete'`, `'calendar'`, `'button'` …),
+- Egy `FormBlock.Structure` mezői például: `type` (`'text'`, `'dropdown'`, `'calendar'`, `'button'` …),
   `ownId` (a generátorban a Forms-név: `'BLOKK.MEZO'`), `formControlName`, `labelText`, `col`, `inputInfo`,
-  `maxLenght` (sic, a céges interfész így írja), `dropdown`, `optionLabel`, `optionValue`, `suggestions`,
-  `completeMethod`, `onClick`.
+  `maxLenght` (sic, a céges interfész így írja), `options`, `optionLabel`, `optionValue`, `onClick`.
+- **Autocomplete nincs** (a tulajdonos döntése): a LOV-os mező lenyíló lista (`select` widget, `type: 'dropdown'`).
+  Az opcióit a `load<Mező>Options` tölti a LOV-végpontról (`term: ''`, `limit: 500`), az `onFormGroupGenerated`-ből,
+  és újra, ha egy paraméterként olvasott képernyőmező változik; újra csak változott paraméterrel kér.
 - **Az űrlapblokk csak a teljesen felülírt struktúrát veszi észre**, a benne módosított mezőt nem (új tömbben
   sem). Struktúrát mindig az `FBU`-val változtass, és az eredménnyel írd felül a régiót:
 
   ```ts
   import { FBU } from 'wf-structure';
-  this.structures['regio'] = FBU.modifyStructure(this.structures['regio'] ?? [], 'ownId', 'BLOKK.MEZO', 'suggestions', suggestions);
+  this.structures['regio'] = FBU.modifyStructure(this.structures['regio'] ?? [], 'ownId', 'BLOKK.MEZO', 'options', options);
   ```
 
   Az `FBU` API-ja (statikus metódusok, `FBU.…` a komponensben):

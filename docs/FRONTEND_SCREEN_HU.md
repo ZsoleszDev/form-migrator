@@ -85,7 +85,7 @@ vagy konfiguráld az automatikus importot az alábbi kulcsokkal:
 
 A képernyőváz nem igényel environment-importot: a szerver- és modulútvonalat a `ServiceBase.url()` adja.
 A vezérlők a megadott `FormBlock.Structure` szerződést követik, például
-`labelText`, `btnSeverity`, `colBefore`, `maxLenght`, `suggestions`.
+`labelText`, `btnSeverity`, `colBefore`, `maxLenght`, `options`.
 
 Az önálló `button` típus felirata a `labelText` (ahogy a `ButtonGroup` is ezt
 használja); a `btnLabel` az `inputGroup` hozzáfűzött gombjához tartozik. Ha a
@@ -244,7 +244,7 @@ Forms-futtatókörnyezet nélküli előtte/utána összevetéshez.
 Headstart/Designer formokban a LOV-os mező mellett gyakran külön, keskeny gomb
 áll, amelynek WHEN-BUTTON-PRESSED triggere csak annyi, hogy `go_item` a mezőre,
 majd `do_key('LIST_VALUES')` vagy `LIST_VALUES`. Ha a cél mező saját lenyitó
-vezérlővel jelenik meg (autocomplete, dropdown, multiselect, naptár), a gomb
+vezérlővel jelenik meg (lenyíló lista, multiselect, naptár), a gomb
 nem készül el külön: beolvad a mező saját lenyitó gombjába, és a mező megkapja
 a felszabaduló oszlopokat.
 
@@ -373,7 +373,7 @@ python -m frm_forms migrate review-output/fadlek/analysis/source.xml --screen --
 
 | `set` kulcs | Jelentés |
 |---|---|
-| `widget` | A támogatott szemantikai widgetnév, például `checkbox`, `button`, `text`, `autocomplete` |
+| `widget` | A támogatott szemantikai widgetnév, például `checkbox`, `button`, `text`, `select` |
 | `label` | A megjelenített felirat; a forrás XML változatlan |
 | `col`, `col_before` | Mezőszélesség és előtte hagyott rácsoszlopok; csak űrlapon |
 | `row` | Nullától induló sorazonosító az adott régión belül; csak űrlapon |
@@ -391,8 +391,9 @@ táblázatgombon az `enabled` használható. Adapteres helyőrzőn csak felirat/
 vagy támogatott widgetre váltás engedett.
 
 A widgetváltás ellenőrzi a szükséges forrásadatokat: checkboxhoz eltérő
-CheckedValue/UncheckedValue, listához opciók, autocomplete-hoz LOVName kell.
-A meglévő LOV-kapcsolatot nem lehet egy másik widgettel csendben eldobni.
+CheckedValue/UncheckedValue, statikus listához opciók kell. A LOV-os mező lenyíló
+lista (`select`) marad: a LOV-kapcsolatot nem lehet egy másik widgettel csendben eldobni.
+Autocomplete nincs a választható widgetek között; egy korábbi `autocomplete` beállítás `select`-ként érvényes.
 A Required és a többi validáció ezzel a fájllal nem kapcsolható ki.
 
 A lenyomat az **öröklés feloldása utáni itemet**, gyerekelemeit/triggertörzsét és
@@ -556,16 +557,23 @@ A gomb a struktúrában `onClick: () => this.on<Gomb>Click()`. A metódus a gomb
    lekérdező gombnál a sorok a táblázatba kerülnek;
 4. különben TODO az eredeti Forms-kóddal.
 
-A LOV a struktúrában lenyitó autocomplete (`dropdown`, `optionLabel`/`optionValue`, `suggestions`). A LOV
-végpontjának saját metódusa van (`lov<Név>`), és a mező `completeMethod`-ja hívja meg (`on<Mező>Complete`): gépeléskor
-vagy a lista lenyitásakor elküldi a beírt szöveget és a rekordcsoport Forms-paramétereit (a képernyő mezőiből), a
-visszakapott sorok pedig a mező javaslatai lesznek. Az űrlapblokk csak a teljesen felülírt struktúrát veszi észre,
-a benne módosított mezőt nem (új tömbben sem). Ezért a javaslatokat a céges `FBU.modifyStructure` teszi a mezőre, és
-az eredmény a régió teljes struktúráját váltja le:
-`this.structures['regio'] = FBU.modifyStructure(this.structures['regio'] ?? [], 'ownId', 'BLOKK.MEZO', 'suggestions',
-suggestions)`. Az `FBU` a `wf-structure` csomagból jön (java-imports.json: `"FBU": { "ts": "wf-structure" }`);
-ugyanitt van a `pushToStructures`, a `removeFromStructures` és a `deleteStructure` is. Az érték az az oszlop, amelyet a LOV a mezőbe ad vissza, a felirat
-a sor oszlopai. A LOV további ReturnItem mezőinek kitöltése fejlesztői feladat.
+A LOV-os mező lenyíló lista (`type: 'dropdown'`, `options`, `optionLabel`/`optionValue`); autocomplete nincs. Az
+opciók a LOV-végpont sorai (`lov<Név>`): a `load<Mező>Options` metódus kéri le őket, beírt szöveg nélkül
+(`term: ''`), legfeljebb 500 sort (`limit: 500`, a `LovQuery.MAX_LIMIT`), a rekordcsoport Forms-paramétereivel (a
+képernyő mezőiből). Az érték az az oszlop, amelyet a LOV a mezőbe ad vissza, a felirat a sor oszlopai. Ha a lista
+eléri az 500 sort, a `migrationMoreRows` szól.
+
+Mikor tölt: az `onFormGroupGenerated`-ben, amikor a mező régiója elkészül, és újra, amikor egy paraméterként olvasott
+képernyőmező értéke változik (`group.get('mezo')?.valueChanges`). A metódus csak akkor kér újra, ha a paraméterek
+változtak (`migrationLovRequests`). Ez azért is kell, mert az új struktúra után az űrlapblokk újra kibocsátja a
+FormGroupját; így ebből nem lesz végtelen ciklus.
+
+Az űrlapblokk csak a teljesen felülírt struktúrát veszi észre, a benne módosított mezőt nem (új tömbben sem). Ezért az
+opciókat a céges `FBU.modifyStructure` teszi a mezőre, és az eredmény a régió teljes struktúráját váltja le:
+`this.structures['regio'] = FBU.modifyStructure(this.structures['regio'] ?? [], 'ownId', 'BLOKK.MEZO', 'options',
+options)`. Az `FBU` a `wf-structure` csomagból jön (java-imports.json: `"FBU": { "ts": "wf-structure" }`); ugyanitt
+van a `pushToStructures`, a `removeFromStructures` és a `deleteStructure` is. A LOV további ReturnItem mezőinek
+kitöltése fejlesztői feladat.
 
 Az SQL, a paraméterek, a ReturnItem mapping és a master-detail kapcsolatok a
 migrációs jegyzetben találhatók. Kliensből nem futtatunk SQL-t vagy PL/SQL-t.

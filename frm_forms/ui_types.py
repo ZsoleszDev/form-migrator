@@ -2,7 +2,7 @@
 from .xmlmodel import canonical
 
 WIDGETS = ('text', 'textarea', 'number', 'date', 'datetime', 'password', 'checkbox',
-           'select', 'multiselect', 'radio', 'autocomplete', 'button', 'display', 'image', 'tree', 'unsupported')
+           'select', 'multiselect', 'radio', 'button', 'display', 'image', 'tree', 'unsupported')
 ITEM_TYPES = {
     'textitem': 'text', 'displayitem': 'display', 'checkbox': 'checkbox',
     'listitem': 'select', 'radiogroup': 'radio', 'pushbutton': 'button', 'image': 'image',

@@ -132,7 +132,7 @@ def structure(item, config, code=None):
     if not item['enabled']: definition['disabled'] = True
     if item['readonly']: definition['readonly'] = True
     if v['required'] and widget not in {'checkbox', 'button'}: definition['validator'] = True
-    if v['maximum_length'] and widget in {'text', 'textarea', 'password', 'display', 'autocomplete'}: definition['maxLenght'] = v['maximum_length']
+    if v['maximum_length'] and widget in {'text', 'textarea', 'password', 'display'}: definition['maxLenght'] = v['maximum_length']
     if v['fixed_length'] and widget in TEXT_WIDGETS: definition['minLenght'] = v['fixed_length']
     elif v.get('minimum_length') and widget in TEXT_WIDGETS: definition['minLenght'] = v['minimum_length']
     if v['case'] in {'upper', 'lower'} and widget in TEXT_WIDGETS:
@@ -156,10 +156,8 @@ def structure(item, config, code=None):
         if code is not None and item['owner'] in code.click:
             definition['onClick'] = Code('() => this.' + code.click[item['owner']] + '()')
     if item['lov']:
-        definition.update(dropdown=True, optionLabel='label', optionValue='value', suggestions=[])
-        if code is not None and item['owner'] in code.complete:
-            # Typing or opening the list loads it from the LOV endpoint (screen_code.lov_methods).
-            definition['completeMethod'] = Code('(event: { query?: string }) => this.' + code.complete[item['owner']] + '(event)')
+        # A dropdown: its options come from the LOV endpoint (screen_code.lov_methods).
+        definition.update(options=[], optionLabel='label', optionValue='value')
     return definition
 
 
@@ -672,7 +670,7 @@ def notes(plan, discovery, config):
     if plan.get('folded_buttons'):
         lines += ['', '### Beolvasztott listanyitó gombok', '',
                   'A gomb WHEN-BUTTON-PRESSED triggere kizárólag `go_item` + `LIST_VALUES` a cél mezőre, a cél mező pedig saját '
-                  'lenyitó vezérlővel jelenik meg (autocomplete/dropdown/naptár). Külön gomb ezért nem készül; a mező a felszabaduló '
+                  'lenyitó vezérlővel jelenik meg (lenyíló lista vagy naptár). Külön gomb ezért nem készül; a mező a felszabaduló '
                   'oszlopokat kapja. Ellenőrzött felülbírálás (`widget: button`) esetén a gomb megmarad. Kikapcsolható: `screen_fold_list_buttons=false`.', '',
                   '| Gomb | Cél mező | Cél vezérlő | Félretett utasítások | Cél KEY-LISTVAL |', '|---|---|---|---|---|']
         lines += ['| ' + ' | '.join(map(cell, [f['owner'], f['target'], f['target_widget'], '; '.join(f['ignored']) or '—',
@@ -741,11 +739,11 @@ def notes(plan, discovery, config):
             lines.append('| ' + ' | '.join(map(cell, [a['owner'], a['label'], steps or '—',
                                                       own if not a.get('steps') else '—'])) + ' |')
     if plan['lookups']:
-        lines += ['', '## LOV bekötés', '', 'A LOV-os mező autocomplete (`dropdown`, üres `suggestions`), a LOV-végpontnak saját metódusa van '
-                  '(`lov<Név>`), amelyet a mező `completeMethod`-ja hív meg a beírt szöveggel és a rekordcsoport Forms-paramétereivel; '
-                  'a sorok a mező javaslatai. Az űrlapblokk csak a teljesen felülírt szerkezetet veszi észre, ezért a javaslatokat '
-                  'a céges `FBU.modifyStructure` (wf-structure) teszi a mezőre. A LOV további ReturnItem mezőinek kitöltése fejlesztői feladat. '
-                  'Az alábbi SQL és paraméterek dokumentáció; nem böngészőből végrehajtandó kód.', '']
+        lines += ['', '## LOV bekötés', '', 'A LOV-os mező lenyíló lista (`dropdown`); az opciói a LOV-végpont sorai (`lov<Név>`, '
+                  'szűrés nélkül, a rekordcsoport Forms-paramétereivel). A `load<Mező>Options` tölti be, amikor a mező régiója elkészül, és '
+                  'újra, ha egy paraméterként olvasott képernyőmező értéke változik. Az űrlapblokk csak a teljesen felülírt szerkezetet veszi '
+                  'észre, ezért az opciókat a céges `FBU.modifyStructure` (wf-structure) teszi a mezőre. A LOV további ReturnItem mezőinek '
+                  'kitöltése fejlesztői feladat. Az alábbi SQL és paraméterek dokumentáció; nem böngészőből végrehajtandó kód.', '']
         for l in plan['lookups']:
             lines += ['### ' + l['name'] + ' — ' + l['owner'], '', 'Rekordcsoport: `' + l.get('record_group', '') + '`. Paraméterek: ' + ', '.join('`' + p + '`' for p in l['parameters']), '',
                       '| Oszlop | Felirat | ReturnItem |', '|---|---|---|']

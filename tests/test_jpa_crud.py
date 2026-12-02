@@ -112,20 +112,52 @@ class JpaCrudTests(unittest.TestCase):
         self.assertIn('new LovResult(LovQuery.rows(rows, "KOD", "NEV"))', lov)
         self.assertNotIn('lov', self.read('RendelesRepository.java').split('{', 1)[1])
 
-    def test_the_screen_loads_the_lov_of_its_autocomplete(self):
-        # The LOV endpoint is called by the item itself: typing or opening the list loads the suggestions.
+    def test_a_lov_item_is_a_dropdown_whose_options_the_lov_endpoint_loads(self):
         screen = (self.out / 'frontend/felmeres/felmeres.component.ts').read_text(encoding='utf-8')
-        self.assertIn("ownId: 'RENDELES.STATUSZ'", screen)
-        self.assertIn('suggestions: [], completeMethod: (event: { query?: string }) => this.onStatuszComplete(event) }', screen)
-        method = screen[screen.index('protected onStatuszComplete('):]
+        self.assertIn("{ type: 'dropdown', ownId: 'RENDELES.STATUSZ', formControlName: 'statusz', labelText: 'Státusz', col: '1', "
+                      "options: [], optionLabel: 'label', optionValue: 'value' }", screen)
+        self.assertNotIn('autocomplete', screen)
+        self.assertNotIn('completeMethod', screen)
+        method = screen[screen.index('protected loadStatuszOptions(): void {'):]
         method = method[:method.index('\n  }\n')]
-        self.assertIn("this.lovLovstatusz({ term: event?.query ?? '', parameters: {} }).subscribe(res => {", method)
+        # the whole list (no typed text), asked again only when its parameters changed
+        self.assertIn("this.lovLovstatusz({ term: '', limit: 500, parameters }).subscribe(res => {", method)
+        self.assertIn("if (this.migrationLovRequests['RENDELES.STATUSZ'] === request) {", method)
+        self.assertIn("value: row['KOD'],", method)  # the column the LOV returns into the item
+        self.assertIn("this.migrationMoreRows('RENDELES.STATUSZ', { hasMore: rows.length >= 500 });", method)
         # the form block shows only a structure replaced as a whole: the company's FBU builds the new one
         self.assertIn("this.structures['rendeles'] = FBU.modifyStructure(this.structures['rendeles'] ?? [], 'ownId', "
-                      "'RENDELES.STATUSZ',\n        'suggestions', suggestions);", method)
+                      "'RENDELES.STATUSZ',\n        'options', options);", method)
         self.assertIn('// TODO: importáld a saját csomagodból: ServiceBase, WFF, FBU (java-imports.json).', screen)
-        self.assertNotIn("item['suggestions'] =", method)
-        self.assertIn("value: row['KOD'],", method)  # the column the LOV returns into the item
+        # loaded when the item's region is ready (the LOV reads no screen value: nothing to watch)
+        self.assertIn("    if (region === 'rendeles') {\n      this.loadStatuszOptions();\n    }\n", screen)
+
+    def test_a_lov_reading_a_screen_value_loads_again_when_that_value_changes(self):
+        source = self.root / 'bound-lov.xml'
+        source.write_text(REPLICA.read_text(encoding='utf-8').replace(
+            'SELECT kod, nev FROM statusz_kodtar ORDER BY kod', 'SELECT kod, nev FROM statusz_kodtar WHERE tipus = :CTRL.SZURO ORDER BY kod'),
+            encoding='utf-8')
+        out = generate(self.root, source, 'kotott')
+        screen = next((out / 'frontend').rglob('*.component.ts')).read_text(encoding='utf-8')
+        method = screen[screen.index('protected loadStatuszOptions(): void {'):]
+        self.assertRegex(method[:method.index('\n  }\n')], r"const parameters = \{ 'CTRL\.SZURO': .*this\.forms\['ctrl'\]")
+        handler = screen[screen.index('protected onFormGroupGenerated('):]
+        handler = handler[:handler.index('\n  }\n')]
+        self.assertIn("    if (region === 'ctrl') {\n      this.loadStatuszOptions();\n"
+                      "      group.get('szuro')?.valueChanges.subscribe(() => this.loadStatuszOptions());\n    }", handler)
+        self.assertIn("    if (region === 'rendeles') {\n      this.loadStatuszOptions();\n    }", handler)
+        tsc = shutil.which('tsc')
+        if tsc:  # the generated screen compiles against the company stand-ins (strict, as a new Angular CLI project)
+            from screen_support import ANGULAR_CLI_OPTIONS, with_company_imports
+            work = Path(tempfile.mkdtemp(dir=self.root))
+            shutil.copytree(out / 'frontend', work / 'frontend')
+            shutil.copy(ROOT / 'tests/ts_stubs/company.ts', work / 'company.ts')
+            files = with_company_imports(work / 'frontend')
+            (work / 'tsconfig.json').write_text(json.dumps({'compilerOptions': {
+                **ANGULAR_CLI_OPTIONS, 'noUnusedLocals': True, 'useDefineForClassFields': True, 'noEmit': True},
+                'files': [str(ROOT / 'tests/ts_stubs/host.d.ts')] + files}))
+            run = subprocess.run([tsc, '-p', str(work / 'tsconfig.json')], capture_output=True, text=True, timeout=180)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
     def test_the_select_list_names_the_lov_columns(self):
         self.assertEqual(select_labels('SELECT DISTINCT kod, t.nev AS megnevezes, nvl(a, b) x FROM t WHERE a = (SELECT 1 FROM dual)'),

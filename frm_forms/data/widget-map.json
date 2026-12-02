@@ -12,7 +12,6 @@
     "select": {"type": "dropdown"},
     "multiselect": {"type": "multiSelect"},
     "radio": {"type": "radioButton"},
-    "autocomplete": {"type": "autocomplete"},
     "button": {"type": "button"},
     "display": {"type": "text", "props": {"readonly": true}},
     "image": {"type": "templateRef", "adapter": "TODO: bind an approved image TemplateRef; no Optimus image API was supplied"},
