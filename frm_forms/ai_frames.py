@@ -212,7 +212,8 @@ def contract(o: dict, model: dict, calls: dict) -> dict:
     if o["op"] == "lov":
         plan = o["lov"]
         inner = plan["sql"].split("SELECT * FROM (\n", 1)[-1].split("\n) lov", 1)[0]
-        return {"sql": [inner], "calls": []} if not plan["blockers"] else {}
+        # columns: the screen reads the rows by these names (the dropdown's value: the column returned into the item)
+        return {"sql": [inner], "calls": [], "columns": lov_labels(plan)} if not plan["blockers"] else {}
     b, op = o["block"], o["op"]
     sql = block_sql(model, b)
     if op in {"list", "search"}:

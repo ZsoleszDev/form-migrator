@@ -205,6 +205,7 @@ def notes(w: dict | None) -> list[str]:
         lines += ['', 'Mentés (create/update/delete): a metódusok elkészülnek, de a Forms COMMIT-szemantikája (több rekord, sorrend, '
                   'hibakezelés) miatt a mentést a fejlesztő köti be; a komponens nem ment automatikusan.']
     if w.get('envelope'):
-        lines += ['', f"A válasz a `{w['envelope']}` borítékban érkezik: a lekérdező gombok a sorokat a boríték adatmezőjéből "
-                  'kell vegyék (TODO a gomb metódusában).']
+        lines += ['', f"A válasz a `{w['envelope']}` borítékban érkezik. A képernyő a `migrationData`-val olvassa: az a "
+                  'boríték alatti objektum, amelyben a válasz várt mezői vannak (`rows`, `blocks`, `messages` …), a boríték '
+                  'mezőneveitől függetlenül. Boríték nélkül maga a válasz.']
     return lines

@@ -52,6 +52,9 @@ megy vissza a modellnek.
 - **Autocomplete nincs** (a tulajdonos döntése): a LOV-os mező lenyíló lista (`select` widget, `type: 'dropdown'`).
   Az opcióit a `load<Mező>Options` tölti a LOV-végpontról (`term: ''`, `limit: 500`), az `onFormGroupGenerated`-ből,
   és újra, ha egy paraméterként olvasott képernyőmező változik; újra csak változott paraméterrel kér.
+- **Céges (AWU) módban a válasz `RestResponseDto` borítékban jön**, az adat egy szinttel lejjebb, ismeretlen
+  mezőnév alatt. A képernyő minden válaszolvasása a `migrationData(response, 'rows' …)` segéden megy át: az a boríték
+  alatti objektumot adja, amelyben a várt mezők vannak. Közvetlen `res.rows` céges módban üres listát ad.
 - **Az űrlapblokk csak a teljesen felülírt struktúrát veszi észre**, a benne módosított mezőt nem (új tömbben
   sem). Struktúrát mindig az `FBU`-val változtass, és az eredménnyel írd felül a régiót:
 

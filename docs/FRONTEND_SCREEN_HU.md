@@ -482,10 +482,10 @@ export class XyComponent extends ServiceBase {
   metódusa van. A `this.url('…')` argumentuma a végpont neve úgy, ahogy a CL használja (céges
   formátumban pontosan a `…_NAME` érték). Erre rákeresve a hívás a CL-ben, a DPS-ben, a WBS-ben és a
   komponensben is megtalálható. A szerver- és modulútvonalat a `ServiceBase.url()` teszi elé. A válasz típusa
-  `any` (4.27): saját interfész és válaszboríték-kezelő (`data()`) nincs.
-- **Ki hívja:** a gombok metódusai (`onPbKeresClick()`), a `save()`, és a konstruktor az indításkori lekérdezést
-  (`plsql` módban az indítási végpontot is). A többi (például a LOV vagy egy gomb nélküli lekérdezés) kész metódus, a
-  fejlesztő hívja.
+  `any` (4.27): saját interfész nincs; céges módban a borítékot a `migrationData` bontja ki (lásd lent).
+- **Ki hívja:** a gombok metódusai (`onPbKeresClick()`), a `save()`, a LOV-os lenyíló lista betöltője
+  (`load<Mező>Options`), és a konstruktor az indításkori lekérdezést (`plsql` módban az indítási végpontot is). A
+  többi (például egy gomb nélküli lekérdezés) kész metódus, a fejlesztő hívja.
 - **Naplózás:** minden sikeres válasz legelőször a `WFF.debug(this.modName + '.<metódus>', res)` hívásba
   kerül (`tap`), ahol a `<metódus>` a végpontmetódus neve. A `modName` (a modul útvonala) és a `router`
   a céges `ServiceBase`-ből öröklődik.
@@ -503,8 +503,12 @@ export class XyComponent extends ServiceBase {
   szereplő mező `null` és TODO. A backend saját protokollértékei (`FRM.ALERTS`, `FRM.RESUME`, `FRM.COMMIT`) nem
   kerülnek a kérésbe. A checkbox booleanként, a dátum `Date`-ként megy: az Oracle-értékre alakítás, a visszaírt
   mezők, az üzenetek, az alertek, a képernyő- és mentési pontok, a Forms-utasítások (`commands`) fejlesztői feladat.
-- **Válaszboríték:** céges módban a válasz `RestResponseDto`-ban érkezik: a lekérdező gomb TODO-ja jelzi, hogy a
-  sorokat a boríték adatmezőjéből kell venni.
+- **Válaszboríték:** céges módban a válasz `RestResponseDto`-ban érkezik, a tényleges adat egy szinttel lejjebb.
+  A boríték JSON-mezőneveit a migrátor nem ismeri, ezért a képernyő a `migrationData(response, 'rows')` segéddel
+  olvas. Ez a boríték alatti objektumot adja, amelyben a válasz várt mezői vannak (lekérdezés és LOV: `rows`; mentés:
+  `rows<Blokk>`, `blocks`, `messages`, `commands`, `globals`; gombválasz: `blocks`, `messages`, `commands`,
+  `globals`). Ha nincs boríték, maga a válasz; üres vagy hibás válaszra `{}`. A migrátor saját backendje (nem
+  céges mód) közvetlenül a DTO-t adja, ott nincs `migrationData`.
 - **Be nem kötött gombok:** a kézzel átültetendő gomb metódusa TODO-t és az eredeti Forms-kódot (regionban)
   tartalmaz.
 - **Importok:** a `ServiceBase`, a `WFF`, a `ToastService`, a `WfTable` és a FormBlock-osztályok a

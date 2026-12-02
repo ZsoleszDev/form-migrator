@@ -245,6 +245,14 @@ def problems(code: str, contract: dict | None = None, constants: list | None = N
             found.append(("A feladat SQL-utasítása hiányzik vagy megváltozott: " + short,
                           "Run this SQL of the comment exactly as written (same columns, conditions and parameter "
                           "names): " + " ".join(statement.split())))
+    columns = contract.get("columns") or []
+    absent = [c for c in columns if '"' + c + '"' not in code]
+    if absent:
+        rows = "LovQuery.rows(rows, " + ", ".join('"' + c + '"' for c in columns) + ")"
+        found.append(("A képernyő ezekkel az oszlopnevekkel olvassa a LOV sorait, de a válaszban nincsenek: "
+                      + ", ".join(absent) + " (" + rows + ").",
+                      "The screen reads the LOV rows by their column names: return new LovResult(" + rows + "), the names "
+                      "exactly as written (upper case), in this order."))
     for call in contract.get("calls", []):
         if not re.search(r"(?<![\w$.])" + re.escape(call) + r"\s*\(", mask):
             found.append(("A metódus nem hívja meg a(z) " + call + " triggert.",
