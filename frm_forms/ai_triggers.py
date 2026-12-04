@@ -137,6 +137,60 @@ def region(title: str, sections: list[tuple[str, str]], indent: str, notes: list
     return "\n".join(lines) + "\n"
 
 
+REGION_LINE = re.compile(r"([ \t]*)//(?: (.*))?$")
+
+
+def without_comments(method: str) -> str:
+    """The method as the model reads it: the Forms code of its //region Eredeti Forms-kód blocks without the PL/SQL
+    comments. A commented-out old version is no code that runs, yet a small model translates it as if it were; and
+    every byte costs CPU time. The notes of the region stay, and the file keeps the code as it was written."""
+    from .plsql_passthrough import scan
+    result, section, inside = [], [], False
+
+    def flush():
+        if not section:
+            return
+        indent = REGION_LINE.match(section[0]).group(1)
+        text = "\n".join((REGION_LINE.match(line).group(2) or "") for line in section)
+        try:
+            # a comment leaves a mark and its line breaks: a line that held only comments goes, a blank line stays
+            text = "".join("\0" + "\n" * token[1].count("\n") if token[0] == "comment" else token[1] for token in scan(text))
+        except Exception:  # a lexically broken source: shown as written
+            result.extend(section)
+            section.clear()
+            return
+        kept = []
+        for line in text.split("\n"):
+            if "\0" in line and not line.replace("\0", "").strip():
+                continue
+            line = line.replace("\0", "").rstrip()
+            if line or (kept and kept[-1]):
+                kept.append(line)
+        while kept and not kept[-1]:
+            kept.pop()
+        result.extend(indent + ("// " + line if line else "//") for line in kept)
+        section.clear()
+
+    for line in method.split("\n"):
+        stripped = line.strip()
+        if re.match(r"//[ \t]*region[ \t]+" + re.escape(REGION_TITLE) + r"\b", stripped):
+            inside = None  # the notes, up to the first section heading
+        elif inside is not False and stripped.startswith("//") and stripped[2:].strip().startswith("endregion"):
+            flush()
+            inside = False
+        elif inside is not False and stripped.startswith("// --- "):
+            flush()
+            inside = True
+            result.append(line)
+            continue
+        elif inside and REGION_LINE.match(line):
+            section.append(line)
+            continue
+        result.append(line)
+    flush()
+    return "\n".join(result)
+
+
 def placeholder(label: str, indent: str) -> str:
     """The body under the region: empty. The Java assistant writes it from the commented Forms code; a started or
     placeholder body (a TODO, a NOT_IMPLEMENTED throw, half-translated code) only confuses the model."""

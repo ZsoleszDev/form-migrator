@@ -87,6 +87,10 @@ megy vissza a modellnek.
   `FormsErrors`, `PlsqlValues` (képernyőértékek: `text`/`number`/`datetime`/`put`), `LovQuery`. Projektenként egy
   példány. Ha változik, emeld a `VERSION`-t: a régi példányra a migrátor figyelmeztet (`project_deploy`).
 - A `java-variables.json` mezői (például `formsCommonsRepository`) a service-ben használhatók.
+- Kulcs nélküli adatbázisblokk (AI mód, `rules.NO_KEY`): olvasható (lista, keresés, lekérdezőgomb), de JPA Domaint és
+  írási végpontot (új rekord, módosítás, törlés) csak kulccsal kap.
+- A promptban az eredeti Forms-kód PL/SQL-megjegyzések nélkül áll (`ai_triggers.without_comments`), mert a kis modell a
+  kikommentezett régi kódot is lefordítaná. A Java-fájl régiója szó szerinti marad.
 
 ## Fejlesztés és ellenőrzés
 
@@ -109,7 +113,9 @@ megy vissza a modellnek.
   python3 scripts/review_prompts.py tests/fixtures/felmeres_replika_fmb.xml --out /tmp/review
   ```
 
-  A `prompts/<metódus>.txt` a feladat user promptja, a méretekkel. Erre van a `prompt-reviewer` agent is
+  A `prompts/<metódus>.txt` a feladat user promptja, a méretekkel. Egy másik valósághű minta:
+  `tests/fixtures/lekerdezo_gomb_fmb.xml` (lekérdezőgomb futáskor összerakott `DEFAULT_WHERE`-rel, kulcs nélküli
+  blokkra, kikommentezett régi kóddal; céges beállítással: `--config` `AWU_AZON`-nal). Erre van a `prompt-reviewer` agent is
   (`.claude/agents/prompt-reviewer.md`).
 - Dokumentáció minden változásnál:
   - `MIGRATION_NOTES.md`: a legfelső „Következő változat” szakasz elejére egy pont, félkövér címmel, rövid

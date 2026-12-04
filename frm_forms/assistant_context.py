@@ -607,6 +607,9 @@ def build(packet: dict, persistence: list[dict], helpers: dict, options, *, plsq
     if constants:
         # The comment's SQL is the constant's: named, not repeated (shorter, and nothing to retype).
         method = frame_sql.cite(method, constants, " ".join(c["name"] for c in constants))
+    # The Forms code without its comments: a commented-out old version is no code that runs (the file keeps them).
+    from .ai_triggers import without_comments
+    method = without_comments(method)
     parts.append("Method:\n```java\n" + dto_dialect.method_notes(method, dialect).strip("\n") + "\n```")
     answer = ["Answer format (code only, no explanation):", "```java", "// SERVICE",
               "<the complete rewritten method, followed by any new private helper methods>", "```"]

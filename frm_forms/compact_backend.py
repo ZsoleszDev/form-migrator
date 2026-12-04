@@ -761,8 +761,15 @@ def generate(model, output: Path, config, module, package, discovery, actions):
         o['passthrough'] = trigger.get('passthrough_plan') if trigger else None
         if trigger and trigger.get('ai'):
             o['ai'] = True  # backend_trigger_mode=ai: the frame only, the body is the Java assistant's (ai_action_method)
-            o['ai_reads'] = action_reads(o['action'], discovery)
-            o['ai_alerts'] = any(re.search(r'\bSHOW_ALERT\s*\(', text, re.I) for _, text in ai_action_sources(o, model, discovery))
+            sources = [text for _, text in ai_action_sources(o, model, discovery)]
+            reads, context = action_reads(o['action'], discovery)
+            # A :BLOCK.ITEM inside a dynamic WHERE string is bound when the query runs: the screen sends it as well.
+            from .ai_frames import literal_reads
+            literal = literal_reads(sources, model)
+            context_names = ('GLOBAL.', 'PARAMETER.')
+            o['ai_reads'] = (reads + [n for n in literal if n not in reads and not n.startswith(context_names)],
+                             context + [n for n in literal if n not in context and n.startswith(context_names)])
+            o['ai_alerts'] = any(re.search(r'\bSHOW_ALERT\s*\(', text, re.I) for text in sources)
             continue
         if trigger and trigger.get('query_java_reason') and 'SET_BLOCK_PROPERTY' in str(trigger.get('source', '')).upper():
             o['query_java_reason'] = trigger['query_java_reason']  # why this query button is not a Java query
@@ -953,7 +960,9 @@ public class {cls}ControllerImpl extends {controller_base} implements {cls}Contr
     # for the developer (jpa_crud); the service does not use them.
     from . import ai_frames, jpa_crud
     ai = jpa_crud.ai_mode(model)
-    tables = jpa_crud.plan(blocks, model.get('schema_tables')) if blocks and ai else {}
+    # A block without a primary key is served by its reads only, with no Domain: the entity needs its @Id.
+    keyed = [b for b in blocks if b['pk']]
+    tables = jpa_crud.plan(keyed, model.get('schema_tables')) if keyed and ai else {}
     block_calls = {}
     for b in blocks:
         if ai:

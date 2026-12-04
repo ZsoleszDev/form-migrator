@@ -326,7 +326,7 @@ def schema_sheet(output: Path, codes: list[dict] | None = None, blocks: list[dic
     # Existing imported definitions are editable/exportable even when not used
     # in the selected task; no implicit owner/schema-name resolution is done.
     tables = {t for t in set(references) | (set(metadata["tables"]) if whole_module else set()) if not is_oracle_dual(t)}
-    # backend_trigger_mode=ai: a database block without a primary key gets no JPA Domain and no data endpoint
+    # backend_trigger_mode=ai: a database block without a primary key gets no JPA Domain and no write endpoint
     # (rules.NO_KEY) until its table's structure names the key: the whole module's sheet asks for it.
     keyless = {}
     for block in blocks if whole_module else []:
@@ -356,10 +356,11 @@ def schema_sheet(output: Path, codes: list[dict] | None = None, blocks: list[dic
             names = ", ".join(keyless[table])
             if isinstance(keys, list) and keys and not any(r.startswith("Az elsődleges kulcs") for r in reasons):
                 warnings.append(table + ": a kulcs megvan; futtasd újra a migrálást (Újrafuttatás), hogy a(z) " + names
-                                + " blokk megkapja az adatvégpontjait.")
+                                + " blokk megkapja az írási végpontjait (új rekord, módosítás, törlés).")
             else:
-                reasons.append("Elsődleges kulcs kell a(z) " + names + " blokk adatvégpontjaihoz (JPA Domain): add meg az "
-                               "oszlopokat, jelöld a PK-t (nézetnél egy egyedi oszlopot), mentés után futtasd újra a migrálást.")
+                reasons.append("Elsődleges kulcs kell a(z) " + names + " blokk írási végpontjaihoz (új rekord, módosítás, "
+                               "törlés) és a JPA Domainhez: add meg az oszlopokat, jelöld a PK-t (nézetnél egy egyedi oszlopot), "
+                               "mentés után futtasd újra a migrálást. A lekérdezés kulcs nélkül is működik.")
         result.append({"table": table, "status": "needs_schema" if reasons else "ready", "reasons": reasons,
                        "key_for_blocks": keyless.get(table, []),
                        "definition": spec, "references": references.get(table, []), "referenced_columns": expected,

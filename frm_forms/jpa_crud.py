@@ -4,7 +4,8 @@ The generation writes the Domain of every block table (its columns, or the table
 Repository (`interface RendelesRepository extends JpaRepository<RendelesDomain, BigDecimal> {}`, the company pattern):
 the Java assistant writes the service's SQL itself (ai_frames), the developer may move a query into the repository
 later. A structure saved on the Adatbázistáblák panel gives its table the same pair (write_schema_entity).
-A table without a primary key gets no Domain (rules.NO_KEY): the block has no data endpoint until the schema names one.
+A table without a primary key gets no Domain (rules.NO_KEY): its block keeps its reads, and gets its write endpoints
+once the schema names the key.
 One Domain and one Repository per table, named after the table (RENDELES_TETEL -> RendelesTetelDomain,
 RendelesTetelRepository); the blocks of one table share them.
 """

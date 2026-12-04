@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<Module version="101020002">
+  <FormModule Name="FRM_LEKERDEZO" Title="Adatlapok lekérdezése" FirstNavigationBlock="V_MY_ADLAP">
+    <Coordinate CoordinateSystem="Real" RealUnit="Pixel" />
+    <Block Name="V_MY_ADLAP" DatabaseDataBlock="false" RecordsDisplayCount="1">
+      <Item Name="UBI_INPTIP_KOD" ItemType="Text Item" DataType="Char" MaximumLength="10" Prompt="Adatlap típus" CanvasName="C" XPosition="10" YPosition="10" Width="80" Height="20" />
+      <Item Name="UBI_E04" ItemType="Check Box" DataType="Char" Prompt="Elektronikus" CheckedValue="1" UncheckedValue="0" CanvasName="C" XPosition="100" YPosition="10" Width="100" Height="20" />
+      <Item Name="UBI_P01" ItemType="Check Box" DataType="Char" Prompt="Kézi" CheckedValue="1" UncheckedValue="0" CanvasName="C" XPosition="210" YPosition="10" Width="100" Height="20" />
+      <Item Name="UBI_IGKOD" ItemType="Text Item" DataType="Char" MaximumLength="10" Visible="false" />
+    </Block>
+    <Block Name="AIT" DatabaseDataBlock="true" QueryDataSourceType="Table" QueryDataSourceName="V_ANK_ADLAP_ITEMS" RecordsDisplayCount="10" InsertAllowed="false" DeleteAllowed="false" UpdateAllowed="false" QueryAllowed="true">
+      <Item Name="AIT_AZON" ItemType="Text Item" DataType="Number" MaximumLength="10" ColumnName="AIT_AZON" Prompt="Azonosító" CanvasName="C" XPosition="10" YPosition="60" Width="80" Height="20" />
+      <Item Name="AIT_INPTIP_KOD" ItemType="Text Item" DataType="Char" MaximumLength="10" ColumnName="AIT_INPTIP_KOD" Prompt="Típus" CanvasName="C" XPosition="100" YPosition="60" Width="80" Height="20" />
+      <Item Name="AIT_STAT_KOD" ItemType="Text Item" DataType="Char" MaximumLength="10" ColumnName="AIT_STAT_KOD" Prompt="Státusz" CanvasName="C" XPosition="190" YPosition="60" Width="80" Height="20" />
+      <Item Name="AIT_MYFORM_KOD" ItemType="Text Item" DataType="Char" MaximumLength="10" ColumnName="AIT_MYFORM_KOD" Prompt="Forma" CanvasName="C" XPosition="280" YPosition="60" Width="80" Height="20" />
+      <Item Name="AIT_ILLIGAZ_KOD" ItemType="Text Item" DataType="Char" MaximumLength="10" ColumnName="AIT_ILLIGAZ_KOD" Prompt="Illetékes" CanvasName="C" XPosition="370" YPosition="60" Width="80" Height="20" />
+    </Block>
+    <Block Name="CGNV$W01_1" DatabaseDataBlock="false">
+      <Item Name="PB_LEKERDEZES" ItemType="Push Button" Label="Lekérdezés" CanvasName="C" XPosition="10" YPosition="400" Width="100" Height="24">
+        <Trigger Name="WHEN-BUTTON-PRESSED" TriggerText="/* CGAP$OLES_SEQUENCE_BEFORE */&amp;#10;begin&amp;#10;   qms$event_item('WHEN-BUTTON-PRESSED');&amp;#10;end;&amp;#10;Begin&amp;#10; If :V_MY_ADLAP.UBI_INPTIP_KOD is not null then&amp;#10;    lekerdezesi_feltetelek;&amp;#10; else&amp;#10;    wuzenet('Adatlap kiválasztása nem történt meg!');&amp;#10; end if;&amp;#10;End;" />
+      </Item>
+    </Block>
+    <ProgramUnit Name="LEKERDEZESI_FELTETELEK" ProgramUnitType="Procedure" ProgramUnitText="PROCEDURE lekerdezesi_feltetelek IS&amp;#10; lek_sql varchar2(1000);&amp;#10;BEGIN&amp;#10;&amp;#10;-- Módosítva 2008.09.18.&amp;#10;&amp;#10; /*&amp;#10; --lekérdezési feltételek beállítása&amp;#10; if :V_MY_ADLAP.UBI_INPTIP_KOD = 'ASD_34' then&amp;#10;    :V_MY_ADLAP.UBI_INPTIP_KOD := 'ASD_34';&amp;#10; elsif :V_MY_ADLAP.UBI_INPTIP_KOD = '08ASD104' then&amp;#10;    :V_MY_ADLAP.UBI_INPTIP_KOD := 'ASD104';&amp;#10; end if;&amp;#10; */&amp;#10;&amp;#10;/*&amp;#10; lek_sql:='AIT_STAT_KOD=;00; and AIT_INPTIP_KOD = ;ASD_34; and AIT_ILLIGAZ_KOD = :V_MY_ADLAP.ubi_igkod';&amp;#10;*/&amp;#10;&amp;#10; --T.L 2018.10.11&amp;#10; lek_sql:='AIT_STAT_KOD=;00; and ((:V_MY_ADLAP.UBI_INPTIP_KOD = ;ASD_34ADLAP; and AIT_INPTIP_KOD in (;ASD_34;,;ASD_340;)) or&amp;#10;            (:V_MY_ADLAP.UBI_INPTIP_KOD = ;ASD104; and AIT_INPTIP_KOD = ;ASD104;)) and&amp;#10;             AIT_ILLIGAZ_KOD = :V_MY_ADLAP.ubi_igkod';&amp;#10;&amp;#10; -- Csak elektronikus&amp;#10; IF :V_MY_ADLAP.UBI_E04=1 AND&amp;#10;    :V_MY_ADLAP.UBI_P01=0 THEN&amp;#10;    lek_sql:= lek_sql || ' and AIT_MYFORM_KOD=;E04;';&amp;#10; END IF;&amp;#10;&amp;#10; --  CSAK kézi&amp;#10; IF :V_MY_ADLAP.UBI_E04=0 AND&amp;#10;    :V_MY_ADLAP.UBI_P01=1 THEN&amp;#10;    lek_sql:= lek_sql || ' and AIT_MYFORM_KOD=;P01;';&amp;#10;    --lek_sql:='AIT_STAT_KOD=;00; and (AIT_MYFORM_KOD=;P01;) and AIT_INPTIP_KOD=nvl(:V_MY_ADLAP.UBI_INPTIP_KOD,AIT_INPTIP_KOD)';&amp;#10; END IF;&amp;#10; select replace(lek_sql,';',chr(39)) into lek_sql from dual;&amp;#10; Set_Block_Property('AIT',DEFAULT_WHERE,lek_sql);&amp;#10; go_block('AIT');&amp;#10; execute_query();&amp;#10;END;" />
+    <ProgramUnit Name="WUZENET" ProgramUnitType="Procedure" ProgramUnitText="PROCEDURE wuzenet(vv_uzenet varchar2) IS&amp;#10;  m_alertdialog  CONSTANT VARCHAR2(15) := 'QMS$INFORMATION';&amp;#10;  m_alertid      ALERT;&amp;#10;  m_alertbutton  NUMBER;&amp;#10;BEGIN&amp;#10;      m_alertid := FIND_ALERT ( m_alertdialog );&amp;#10;      SET_ALERT_PROPERTY( m_alertid, ALERT_MESSAGE_TEXT, vv_uzenet);&amp;#10;      m_alertbutton := SHOW_ALERT( m_alertid );&amp;#10;END;" />
+    <Canvas Name="C" CanvasType="Content" WindowName="W" Width="700" Height="450" />
+    <Window Name="W" Title="Adatlapok" />
+  </FormModule>
+</Module>

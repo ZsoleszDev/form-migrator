@@ -26,8 +26,9 @@ rekordtriggerek). Kézzel: a kész modulnál kattints a **Java asszisztens** gom
 - **Adatbázistáblák:** a rendszer felismeri a kód tábláit. Importáld az oszlopokat CSV-ből, jelöld a tényleges
   elsődleges kulcsot (PK), és ments: ebből készül a tábla JPA entityje és üres repositoryja. Az AI-feladatokat ez
   nem tartja vissza. Az elsődleges kulcs nélküli blokk táblája minden végpontnál megjelenik („Elsődleges kulcs kell
-  a(z) … blokk adatvégpontjaihoz”): a blokk csak kulccsal kap entityt és adatvégpontot. Mentés után futtasd újra a
-  migrálást (**Újrafuttatás**).
+  a(z) … blokk írási végpontjaihoz”). A blokk kulcs nélkül is lekérdezhető (lista, keresés, lekérdezőgomb), entityt és
+  írási végpontot (új rekord, módosítás, törlés) csak kulccsal kap. Mentés után futtasd újra a migrálást
+  (**Újrafuttatás**).
 - **Trigger javásítása:** kattints a gombra. Az AI csak a kiválasztott DPS-metódust kapja, a megjegyzéseivel együtt.
   Mindent a service-ben ír meg: az eredeti Oracle SQL-t az `entityManager` natív lekérdezéseként futtatja, ugyanazzal
   a működéssel, mint a Forms. Repositoryt nem ír.

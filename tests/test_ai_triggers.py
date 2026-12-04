@@ -478,9 +478,10 @@ class AiFramesTests(unittest.TestCase):
         work = Path(tempfile.mkdtemp(dir=self.root))
         compile_module(self, self.output, work)
 
-    def test_a_query_button_of_a_block_without_endpoints_is_an_ordinary_action(self):
-        # The query button's block has no primary key: no Domain, no data endpoint, no <Block>Row to return. The
-        # generation stops on nothing (it was a StopIteration); the button is an ordinary AI action that says why.
+    def test_a_block_without_a_key_keeps_its_reads_and_its_query_button(self):
+        # The query button's block has no primary key. Reading needs none: the block keeps its list and the button
+        # still returns its rows (PageResult<OrdersRow>), so the query runs. Writing (and the JPA Domain's @Id) needs
+        # the key: no create/update/delete, no Domain until the schema names it.
         source, config = self.root / "nokey.xml", self.root / "config-nokey.json"
         source.write_text(form().replace(' PrimaryKey="true"', ""), encoding="utf-8")
         config.write_text(json.dumps({"java_company_imports": COMPANY_IMPORTS}), encoding="utf-8")
@@ -491,13 +492,23 @@ class AiFramesTests(unittest.TestCase):
         self.assertEqual(code, 0, err.getvalue())
         service = (output / SERVICE).read_text(encoding="utf-8")
         frame = method_text(service, "onCtrlSearchBtn")
-        self.assertIn("public ActionResult onCtrlSearchBtn(UserDto user, ActionRequest request)", frame)
+        self.assertIn("public PageResult<OrdersRow> onCtrlSearchBtn(UserDto user, QueryActionRequest request)", frame)
         flat = " ".join(line.strip().lstrip("/").strip() for line in frame.splitlines())  # long notes wrap
-        self.assertIn("Lekérdezőgomb lenne, de a(z) ORDERS blokknak nincs adatvégpontja", flat)
-        self.assertIn("Nincs elsődleges kulcs", flat)
-        endpoints = {e["method"]: e for e in json.loads((output / "analysis/backend-plan.json").read_text())["endpoints"]}
-        self.assertNotIn("query_block", endpoints["onCtrlSearchBtn"])
-        self.assertFalse(any(e.get("block") == "ORDERS" and e.get("operation") in {"list", "search"} for e in endpoints.values()))
+        self.assertIn("Lekérdezőgomb: a(z) ORDERS (APP_ORDERS) sorait adja vissza", flat)
+        self.assertIn("A blokk lekérdezése: SELECT ID, CODE, NAME FROM APP_ORDERS ORDER BY ID", flat)
+        plan = json.loads((output / "analysis/backend-plan.json").read_text())
+        endpoints = {e["method"]: e for e in plan["endpoints"]}
+        self.assertEqual(endpoints["onCtrlSearchBtn"]["query_block"], "ORDERS")
+        self.assertEqual({e.get("operation") for e in endpoints.values() if e.get("block") == "ORDERS"}, {"list"})
+        skipped = {s["operation"]: s["reason"] for s in plan["skipped_operations"] if s["block"] == "ORDERS"}
+        self.assertEqual(set(skipped), {"create", "update", "delete"})
+        self.assertIn("A lekérdezés (lista, keresés, lekérdezőgomb) kulcs nélkül is működik.", skipped["create"])
+        self.assertFalse((output / "backend/DPS/AppOrdersDomain.java").exists())  # the entity needs its @Id
+        screen = (output / "frontend/orders/orders.component.ts").read_text(encoding="utf-8")
+        click = screen[screen.index("protected onSearchBtnClick(): void {"):]
+        click = click[:click.index("\n  }\n")]
+        self.assertIn("this.actionOnctrlsearchbtn({", click)  # the button's query, its row into the ORDERS form
+        self.assertIn("const row = res.rows?.[0] ?? null;\n      this.forms['orders']?.reset(row ?? {});", click)
         if shutil.which("java"):
             compile_module(self, output, Path(tempfile.mkdtemp(dir=self.root)))
         # The table that gives the block its key is offered with every task (Adatbázistáblák), and says why.
@@ -509,8 +520,8 @@ class AiFramesTests(unittest.TestCase):
             self.assertNotIn("APP_ORDERS", task["pending_tables"] if task["method"] == "onCtrlSearchBtn" else [])
         row = next(t for t in index["schema"]["tables"] if t["table"] == "APP_ORDERS")
         self.assertEqual((row["status"], row["key_for_blocks"]), ("needs_schema", ["ORDERS"]))
-        self.assertTrue(any("Elsődleges kulcs kell a(z) ORDERS blokk adatvégpontjaihoz" in r for r in row["reasons"]))
-        # Saved with its key, then generated again: the block has its endpoints, the button is a query button.
+        self.assertTrue(any("Elsődleges kulcs kell a(z) ORDERS blokk írási végpontjaihoz" in r for r in row["reasons"]))
+        # Saved with its key, then generated again: the block has its write endpoints and its Domain too.
         saved = self.root / "nokey-schema.json"
         saved.write_text("{}", encoding="utf-8")
         sheet = schema.save_table(output, "APP_ORDERS", [
@@ -526,6 +537,7 @@ class AiFramesTests(unittest.TestCase):
         self.assertEqual(code, 0, err.getvalue())
         endpoints = {e["method"]: e for e in json.loads((again / "analysis/backend-plan.json").read_text())["endpoints"]}
         self.assertEqual(endpoints["onCtrlSearchBtn"]["query_block"], "ORDERS")
+        self.assertTrue({"createOrders", "updateOrders"} <= set(endpoints))
         self.assertTrue((again / "backend/DPS/AppOrdersRepository.java").is_file())
 
 

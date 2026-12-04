@@ -469,10 +469,10 @@ def apply_metadata(model: dict, metadata: dict) -> None:
             if not b["db_items"]:
                 model["issues"].append({"code": "NO_COLUMNS", "owner": b["name"], "scope": "all", "detail": "Nincs leképezhető adatbázismező."})
             if not b["pk"] and b["db_items"] and model.get("options", {}).get("backend_trigger_mode") == "ai":
-                # JPA (jpa_crud): the Domain needs an @Id. No ROWID stand-in and no guess from names: the block gets
-                # no data endpoint until the schema names the key.
+                # Reading needs no key: the block keeps its list/search (and a button's query of it). Writing does, and
+                # JPA (jpa_crud) the Domain's @Id: no ROWID stand-in and no guess from names until the schema names it.
                 b["no_key"] = True
-                model["issues"].append({"code": "NO_PRIMARY_KEY", "owner": b["name"], "scope": "all", "detail": NO_KEY})
+                model["issues"].append({"code": "NO_PRIMARY_KEY", "owner": b["name"], "scope": "write", "detail": NO_KEY})
             elif not b["pk"] and b["db_items"]:
                 # Forms itself identifies a row of a block without a primary key by its ROWID (Key Mode
                 # Automatic/Unique): the generated operations do the same, nothing is guessed from names.
@@ -1376,8 +1376,9 @@ def finalize_capabilities(model: dict) -> None:
         b["endpoint_plan"], b["skipped_operations"] = endpoint_plan(b)
 
 
-NO_KEY = ("Nincs elsődleges kulcs: a JPA Domain-osztályhoz kell (@Id). Add meg a schema.json primary_key értékét "
-          "(nézetnél egy egyedi oszlopot), és generáld újra; addig a blokkhoz nem készül adatvégpont.")
+NO_KEY = ("Nincs elsődleges kulcs: az új rekordhoz, a módosításhoz és a törléshez (a rekord azonosítása), valamint a JPA "
+          "Domain-osztályhoz (@Id) kell. Add meg a schema.json primary_key értékét (nézetnél egy egyedi oszlopot), és "
+          "generáld újra. A lekérdezés (lista, keresés, lekérdezőgomb) kulcs nélkül is működik.")
 
 
 def endpoint_plan(block: dict) -> tuple[dict, list[dict]]:
@@ -1389,9 +1390,6 @@ def endpoint_plan(block: dict) -> tuple[dict, list[dict]]:
     """
     if not block["database"]:
         return {}, []
-    if block.get("no_key"):
-        return ({op: False for op in ("list", "search", "create", "update", "delete")},
-                [{"operation": op, "reason": NO_KEY} for op in ("list", "create", "update", "delete")])
     runtime = set(block.get("runtime_operations", []))
     plan = block.get("query_plan", {})
     search = plan.get("status") == "compiled" and bool(plan.get("binds"))
@@ -1410,5 +1408,10 @@ def endpoint_plan(block: dict) -> tuple[dict, list[dict]]:
                "update": "UpdateAllowed=false: a Forms-blokk nem enged módosítást." if not changeable else
                          "Nincs módosítható, nem kulcs adatbázisoszlop.",
                "delete": "DeleteAllowed=false: a Forms-blokk nem enged törlést."}
+    if block.get("no_key"):
+        # Without a key a record cannot be identified for a write: the reads stay (they need none).
+        for op in ("create", "update", "delete"):
+            if wanted[op]:
+                wanted[op], reasons[op] = False, NO_KEY
     skipped = [{"operation": op, "reason": reasons[op]} for op, keep in wanted.items() if not keep and reasons[op]]
     return wanted, skipped

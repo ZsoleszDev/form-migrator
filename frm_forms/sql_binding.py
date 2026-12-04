@@ -748,6 +748,23 @@ def bind(code: str, ctx, notes: list, warnings: list, extra: dict | None = None)
     return code
 
 
+def chain_text(code: str, at: int, chain: list[str]) -> str:
+    """The binds added after the query call: one per line with the chain's indentation when the chain goes on below
+    (or the line would grow past the line limit), else on the call's line."""
+    from .java_tidy import LINE_LIMIT
+    below = re.match(r"[ \t]*\r?\n([ \t]*)\.", code[at:])
+    start = code.rfind("\n", 0, at) + 1
+    end = code.find("\n", at)
+    end = len(code) if end < 0 else end
+    if below:
+        indent = below.group(1)
+    elif end - start + sum(len(c) for c in chain) > LINE_LIMIT:
+        indent = re.match(r"[ \t]*", code[start:]).group() + " " * 8
+    else:
+        return "".join(chain)
+    return "".join("\n" + indent + c for c in chain)
+
+
 def plan(code: str, mask: str, pairs: dict, query: Query, ctx, extra: dict | None = None) -> tuple[list, list, list, list]:
     """The edits (start, end, text) that bind the query's :names right; the names fixed, moved and left unsure."""
     if not query.followed or not query.pieces:
@@ -824,7 +841,7 @@ def plan(code: str, mask: str, pairs: dict, query: Query, ctx, extra: dict | Non
             if text != b.value:
                 edits.append((b.value_span[0], b.value_span[1], text))
     if chain:
-        edits.append((query.call[1] + 1, query.call[1] + 1, "".join(chain)))
+        edits.append((query.call[1] + 1, query.call[1] + 1, chain_text(code, query.call[1] + 1, chain)))
     for (start, end, proper), entries in puts.items():
         head = CONTROL.match(mask, start)
         if head and head.start(1) < proper:

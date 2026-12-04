@@ -1,5 +1,18 @@
 # Következő változat (a 4.35 után) — minden metódust az AI ír a service-ben, tippekkel; entity és üres repository; valódi mentés, Forms-sorrend
 
+- **A lekérdezőgomb lefut akkor is, ha a lekérdezett blokknak nincs elsődleges kulcsa.** AI módban a kulcs nélküli
+  blokk eddig semmilyen adatvégpontot nem kapott, ezért a gomb sima akció lett. Az AI a WHERE-t parancsként küldte
+  vissza (`SET_BLOCK_PROPERTY`, `EXECUTE_QUERY`), a képernyő ezt nem tudta lefuttatni, így lekérdezés sem indult. Az
+  olvasáshoz nem kell kulcs: a blokk most megkapja a listáját (keresését), a gomb a sorait adja vissza
+  (`PageResult<Row>`). Új rekordhoz, módosításhoz, törléshez és a JPA Domainhez továbbra is kulcs kell.
+  - A képernyő a WHERE-szövegben hivatkozott mezőket is elküldi (például `:V_MY_ADLAP.ubi_igkod` egy futáskor
+    összerakott `DEFAULT_WHERE`-ben). A Forms ezeket a lekérdezéskor köti; eddig kimaradtak, így a szűrő `NULL`-lal
+    futott volna.
+  - Az AI az eredeti Forms-kódot PL/SQL-megjegyzések nélkül kapja. A kikommentezett régi változatot (`/* … */`)
+    eddig élő kódként fordította le (például egy már nem használt kódátalakítást). A prompt így rövidebb is; a
+    Java-fájl régiója szó szerint megmarad.
+  - A migrátor által pótolt `setParameter`-hívások a lánc saját soraiba kerülnek, ha a lánc a következő sorban
+    folytatódik, vagy a sor túl hosszú lenne (PMD: 120 karakter).
 - **Céges módban a képernyő a válaszborítékból olvas: a LOV-lista nem üres.** A WBS a választ `RestResponseDto`
   borítékban adja, az adat egy szinttel lejjebb van. A képernyő a `res.rows`-t olvasta, ezért a LOV-lista üres
   maradt, holott a `WFF.debug` kiírta a sorokat. A lekérdező gomboknál ezt eddig csak egy TODO jelezte. Most minden

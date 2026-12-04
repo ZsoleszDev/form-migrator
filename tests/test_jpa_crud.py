@@ -209,12 +209,15 @@ class EntityTests(unittest.TestCase):
         self.form = self.root / 'lapozas.xml'
         self.form.write_text(FORM, encoding='utf-8')
 
-    def test_a_block_without_a_primary_key_gets_no_entity_and_no_endpoint(self):
+    def test_a_block_without_a_primary_key_is_read_only_and_gets_no_entity(self):
+        # Reading needs no key: N keeps its list. Writing (and the Domain's @Id) does: no create, no entity.
         out = generate(self.root, self.form, 'lapozas')
         self.assertTrue((out / 'backend/DPS/TBDomain.java').is_file())
         self.assertFalse((out / 'backend/DPS/TNDomain.java').exists())
         plan = json.loads((out / 'analysis/backend-plan.json').read_text(encoding='utf-8'))
-        self.assertEqual([e['block'] for e in plan['endpoints'] if e.get('operation') in {'list', 'create'}], ['B', 'B'])
+        self.assertEqual(sorted((e['block'], e['operation']) for e in plan['endpoints'] if e.get('operation') in {'list', 'create'}),
+                         [('B', 'create'), ('B', 'list'), ('N', 'list')])
+        self.assertEqual({s['operation'] for s in plan['skipped_operations'] if s['block'] == 'N'}, {'create', 'update', 'delete'})
         self.assertEqual({e['runs'] for e in plan['endpoints'] if e.get('block') == 'B'}, {'ai'})
 
     def test_hints_for_a_one_column_block_and_a_case_restricted_item(self):

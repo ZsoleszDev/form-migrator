@@ -323,6 +323,31 @@ REFERENCE = re.compile(r":\s*(" + NAME_RE + r")(?:\s*\.\s*(" + NAME_RE + r"))?")
 TARGETED = re.compile(r"\b(?:COPY|DEFAULT_VALUE)\s*\((.+?),\s*'(" + NAME_RE + r"(?:\." + NAME_RE + r")?)'\s*\)", re.I | re.S)
 
 
+def literal_reads(sources: list[str], model: dict) -> list[str]:
+    """BLOCK.ITEM written inside a string literal of the code: a dynamic WHERE (SET_BLOCK_PROPERTY DEFAULT_WHERE,
+    ONETIME_WHERE), whose :BLOCK.ITEM Forms binds when the query runs - the screen has to send that value too. Only a
+    real item of the form (or a :GLOBAL / :PARAMETER), so a colon in a message text is no read."""
+    from .ai_triggers import code_text
+    from .plsql_passthrough import scan
+    items = {(b["name"].upper(), i["name"].upper()) for b in model.get("blocks", []) for i in b["items"]
+             if i.get("kind") != "button"}
+    found = []
+    for source in sources:
+        try:
+            literals = [token[1] for token in scan(code_text(source)) if token[0] == "string"]
+        except Exception:
+            continue
+        for literal in literals:
+            for match in REFERENCE.finditer(literal):
+                if not match.group(2):
+                    continue
+                key = (match.group(1).upper(), match.group(2).upper())
+                name = ".".join(key)
+                if (key in items or key[0] in {"GLOBAL", "PARAMETER"}) and name not in found:
+                    found.append(name)
+    return found
+
+
 def typed(names: list[str], model: dict) -> list[str]:
     """BLOCK.ITEM (szám / dátum / szöveg): how the Java reads it (PlsqlValues.number / datetime / text)."""
     kinds = {(b["name"].upper(), i["name"].upper()): TYPE_WORDS.get(i.get("type"), "szöveg")

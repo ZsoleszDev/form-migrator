@@ -168,7 +168,7 @@ CASES = {
             sql.append(" AND IGKOD = :igkod");
             List<Object[]> rows = entityManager.createNativeQuery(sql.toString()).setParameter("kod", kod).getResultList();
             return rows;
-        });''', ['sqlQuery.setParameter("igkod", formsCommonsRepository.getIgKod(user)).getResultList();',
+        });''', ['List<Object[]> rows = sqlQuery\n                    .setParameter("igkod", formsCommonsRepository.getIgKod(user)).getResultList();',
                  'sqlParams.put("kod", SqlValues.bind(kod));'], ['.setParameter("kod"']),
     "update_with_an_optional_column": ("OrdersRow row", '''
         StringBuilder sql = new StringBuilder("UPDATE APP_ORDERS SET CODE = :code");
@@ -195,7 +195,7 @@ CASES = {
         List<Object[]> rows = entityManager.createNativeQuery(sql.toString()).getResultList();
         return rows;''', ["sql.append(\"(:ubiInptipKod = '26T104' and AIT_INPTIP_KOD = '26T104')) and \");",
                           'sql.append("AIT_ILLIGAZ_KOD = :ubiIgkod");',
-                          '.setParameter("ubiInptipKod", ubiInptipKod).setParameter("ubiIgkod", ubiIgkod)',
+                          '.setParameter("ubiInptipKod", ubiInptipKod)\n                .setParameter("ubiIgkod", ubiIgkod)',
                           '.setParameter("ubiE04", PlsqlValues.number(values, "V_ELEK_ADLAP", "UBI_E04"))',
                           "'lásd :A.B'"],  # the text of an Oracle string stays
                                              [":V_ELEK_ADLAP", ":v_elek_adlap"]),
@@ -215,11 +215,11 @@ CASES = {
                           '        if (ubiE04 != null) {\n'
                           '            sqlParams.put("ubiE04", SqlValues.bind(ubiE04));\n'
                           '        }',
-                          '.setParameter("ubiInptipKod", ubiInptipKod).setParameter("ubiIgkod", ubiIgkod).getResultList();'], []),
+                          '.setParameter("ubiInptipKod", ubiInptipKod)\n                .setParameter("ubiIgkod", ubiIgkod).getResultList();'], []),
     "written_sql_missing_its_bind": ("", '''
         String kod = PlsqlValues.text(values, "B", "KOD");
         return entityManager.createNativeQuery("SELECT A FROM T WHERE KOD = :kod").getResultList();''',
-                                     ['createNativeQuery("SELECT A FROM T WHERE KOD = :kod").setParameter("kod", kod)'], []),
+                                     ['createNativeQuery("SELECT A FROM T WHERE KOD = :kod")\n                .setParameter("kod", kod)'], []),
     "names_built_at_run_time": ("", '''
         StringBuilder sql = new StringBuilder("SELECT A FROM T WHERE 1 = 0");
         for (int i = 0; i < ids.size(); i++) {

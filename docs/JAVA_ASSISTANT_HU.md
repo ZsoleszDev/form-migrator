@@ -99,7 +99,10 @@ A kommentben a kód szövegén túl az is áll, amit a modell a kódból nehezen
 (`frm_forms/ai_frames.py`, `code_facts`):
 
 - **A képernyő értékei típussal** (gombnál): `RENDELES.ID (szám)`, `RENDELES.DATUM (dátum)`, `CTRL.SZURO (szöveg)`.
-  Ebből tudja, hogy `PlsqlValues.number`, `datetime` vagy `text` olvassa.
+  Ebből tudja, hogy `PlsqlValues.number`, `datetime` vagy `text` olvassa. A szöveges literálban álló `:BLOKK.MEZŐ`
+  is ide tartozik (például egy futáskor összerakott `DEFAULT_WHERE`-ben): a Forms ezt a lekérdezéskor köti, ezért a
+  képernyő ezt az értéket is elküldi. Csak a form valódi mezője (vagy `:GLOBAL`/`:PARAMETER`) számít, így egy
+  üzenetszövegben lévő kettőspont nem.
 - **Amit a képernyőre visszaír** (gombnál), a kód sorrendjében: az értékadás (`:B.I := …`), a `SELECT`/`FETCH … INTO
   :B.I`, a `COPY(x, 'B.I')` és a hívott helyi eljárásoké is (például egy csomageljárás `:RENDELES.OSSZEG := …`
   sora). A `GLOBAL`-értékek külön sorban vannak. A lekérdezőgomb sorokat ad vissza, a hook a rekordját írja: ott
@@ -111,8 +114,9 @@ A kommentben a kód szövegén túl az is áll, amit a modell a kódból nehezen
   Az Oracle-csomagok (`DBMS_`, `UTL_` …) és a keretrendszer hívásai (`qms$`, `cg$`) nincsenek a listában.
 - **A Forms-csomagváltozók** (gombnál és hooknál), azzal, hogy a kód írja, olvassa vagy mindkettő
   (`RENDELES_PKG.G_UTOLSO (írja)`). A Forms a hívások között megőrzi őket, a Java-szolgáltatás nem: a kódon belül
-  helyi változó lesz belőlük, és ha egy másik hívás olvassa, a modell a NOTES alá írja. Amíg egy végpont
-törzse üres, a ServiceImpl nem fordul le (a lambda nem ad vissza értéket): a modult akkor kell használatba venni,
+  helyi változó lesz belőlük, és ha egy másik hívás olvassa, a modell a NOTES alá írja.
+
+Amíg egy végpont törzse üres, a ServiceImpl nem fordul le (a lambda nem ad vissza értéket): a modult akkor kell használatba venni,
 amikor minden törzs elkészült. A rekordtriggerek hookjai (`private void`) üresen is fordulnak. Modulszintű kapcsoló
 (`MODULE_REVIEWED`) nincs: hogy mikor kész a modul, azt a fejlesztő dönti el.
 
@@ -124,7 +128,9 @@ szerkezete (schema.json `tables`, adatszótár vagy az **Adatbázistáblák** pa
 leképezi az adatbázis típusával; ha nincs, a blokk oszlopait. A panelen mentett táblaszerkezetből (PK-val) azonnal
 elkészül a tábla Domain-je és üres repositoryja, a trigger tábláinál is. A Domain a szerkezettel együtt frissül, a már
 meglévő repositoryhoz viszont a migrátor nem nyúl, mert a fejlesztő már áttehetett bele lekérdezéseket. PK nélkül nincs
-entity, mert az `@Id` kell hozzá.
+entity, mert az `@Id` kell hozzá. A blokk ettől még lekérdezhető: a lista, a keresés és a blokkot lekérdező gomb kulcs
+nélkül is elkészül (az olvasáshoz nem kell kulcs). Új rekord, módosítás és törlés csak kulccsal készül, mert ezekhez a
+rekordot azonosítani kell; addig a `skipped_operations` mondja meg, miért nincs ilyen végpont.
 
 A service nem használja őket. Ha a fejlesztő egy lekérdezést a repositoryba tesz, az eredeti SQL változatlanul
 maradhat: `@Query(value = "<az SQL>", nativeQuery = true) List<Object[]> findX(@Param("x") String x);`.
@@ -202,7 +208,9 @@ egysoros Java-mintáját:
   NO_DATA_FOUND); `service` módban az adatbázis-szabály (`entityManager`, natív SQL nevesített paraméterekkel); és a
   kódstílus mintával;
 - **user:** csak a feladat saját része: öt rövid szabály, adatvégpontnál és LOV-nál az SQL-konstansok listája, a
-  **kiválasztott metódus szó szerint** egy ```java blokkban (benne a megjegyzéssel), és a válasz formája.
+  **kiválasztott metódus** egy ```java blokkban (benne a megjegyzéssel), és a válasz formája. A megjegyzés eredeti
+  Forms-kódja itt PL/SQL-megjegyzések nélkül áll: a kikommentezett régi változat nem fut, a kis modell mégis
+  lefordítaná, és minden bájt CPU-idő. A tippsorok és a fájlban lévő régió szó szerint megmaradnak.
 
 A system prompt egy adatelérési módon belül minden feladatnál betűre azonos, és ez áll a kérés elején. Az Ollama a
 kérések közös elejét (prefixét) a gyorsítótárban tartja, amíg a modell be van töltve (`keep_alive`). Így ezeket a
