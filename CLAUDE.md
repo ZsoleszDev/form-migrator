@@ -35,7 +35,9 @@ tippeket (`//region AI-feladat …`, `//region Eredeti Forms-kód: …`). Ellen�
 
 A hibák három szintje a válaszon: **javítás** helyben, AI-hívás nélkül; **figyelmeztetés**; **hiba**. Hiba csak
 az, ami nem fordulna le, biztosan elszállna futáskor, vagy biztonsági kérdés; ilyenkor pontos javítási kérés
-megy vissza a modellnek.
+megy vissza a modellnek (alapból legfeljebb 3 hívás: a tulajdonosnak a pontosság fontosabb a sebességnél). A
+létre nem hozott változót és a meg nem írt metódust a `java_names` találja meg a végső kódban (metódusonként,
+blokk-hatókörrel); az egyértelmű értékűt (java-variables.json, a gomb képernyőértéke) helyben deklarálja.
 
 ## Céges keretrendszer (a generált kód ezekre épül)
 

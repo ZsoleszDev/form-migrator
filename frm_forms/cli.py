@@ -471,7 +471,7 @@ def main(argv=None) -> int:
     assist.add_argument("--num-ctx", type=int, default=32768)
     assist.add_argument("--num-predict", type=int, default=8192)
     assist.add_argument("--timeout", type=int, default=600)
-    assist.add_argument("--attempts", type=int, default=2, help="Legfeljebb ennyi kérés formátumjavítással együtt (1..3)")
+    assist.add_argument("--attempts", type=int, default=3, help="Legfeljebb ennyi kérés formátumjavítással együtt (1..3)")
     assist.add_argument("--think", choices=["default", "disabled", "low", "medium", "high"], default="default")
     assist.add_argument("--data-access", choices=["service", "jpa", "inline", "jdbc"], default="service")
     assist.add_argument("--instructions", default="", help="A kiválasztott végpont konkrét fejlesztési feladata")

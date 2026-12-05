@@ -214,7 +214,7 @@ class ReplicaTests(unittest.TestCase):
             return answer
 
         result, _ = self.propose("parts", SMALL, Model(lose_the_placeholder_and_a_method))
-        self.assertEqual((result["status"], result["calls"]), ("draft", 5))  # head, 2 tries of the 2nd part, 3rd, 4th part
+        self.assertEqual((result["status"], result["calls"]), ("draft", 6))  # head, 3 tries of the 2nd part, 3rd, 4th part
         self.assertTrue(any(p.startswith("2. rész (rendelesList") for p in result["problems"]), result["problems"])
         text = fa.proposal(self.out, result["id"])["text"]
         self.assertIn("  rendelesList(offset = 0, limit = 200) {", text)  # the original methods of that part stay

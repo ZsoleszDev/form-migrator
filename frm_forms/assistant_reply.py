@@ -839,6 +839,10 @@ def finish(ctx: Context, reply: Reply, service, helpers, service_imports, repo_p
     fixes = []
     body = reply_repair.service(body, ctx, fixes)
     helpers = [reply_repair.service(h, ctx, fixes) for h in helpers]
+    # A variable the code uses but never declares, whose value is unambiguous (a java-variables.json entry, a screen
+    # value of the request): declared here; any other is sent back to the model below (java_names.problems).
+    from . import java_names
+    body = java_names.repair(body, ctx, fixes, {m.name for m in map(first_method, helpers) if m})
     if ctx.mode == "service":
         from . import answer_checks, sql_binding
         if ctx.sql_constants:
@@ -945,6 +949,9 @@ def finish(ctx: Context, reply: Reply, service, helpers, service_imports, repo_p
     if body.strip():
         check_service_code(service_code, ctx, checks, missing)
         consistency(ctx, service_code, new_methods, checks)
+        # A name nothing declares (javac: cannot find symbol): only the developer's build would have found it.
+        for hu, en in java_names.problems(body, final_helpers, ctx):
+            checks.problem(hu, en)
     if ctx.mode != "jpa" and any(p["methods"] or p["constants"] for p in repo_parts.values()):
         checks.problem("Repository-kód csak JPA-módban vehető át.", "Do not write repository code in this mode.")
     repositories = []

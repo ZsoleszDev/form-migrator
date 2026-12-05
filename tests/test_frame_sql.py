@@ -283,7 +283,7 @@ class FrameConstantTests(unittest.TestCase):
             '.setParameter("term"', '.setParameter("tipus", "X")\n                .setParameter("term"')
         result, client = self.propose(output, answer)
         self.assertEqual(result["status"], "draft")
-        self.assertEqual(len(client.requests), 2)
+        self.assertEqual(len(client.requests), 3)  # the answer and two corrections (Options.attempts)
         correction = client.requests[1]["messages"][-1]["content"]
         self.assertIn("createNativeQuery(LOV_LOV_STATUSZ_SQL)", correction)
 

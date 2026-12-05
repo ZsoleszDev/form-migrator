@@ -214,6 +214,8 @@ STYLE = """Code style (the project's code checks):
 - A long expression continues on the next line with the operator first: +, && and || start the new line, they
   never end a line.
 - Declare a local variable right before its first use, at most 5 lines above it; not all at the top of the method.
+- Declare every variable you use, in the method and block where all its uses are; a private helper method gets the
+  values it needs as parameters.
 ```java
 String sql = "SELECT id, name FROM t"
         + " WHERE code = :code";

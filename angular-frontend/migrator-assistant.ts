@@ -600,7 +600,7 @@ export class MigratorAssistant implements OnChanges, OnDestroy {
   readonly numCtx = new FormControl(16384, {nonNullable: true});
   readonly numPredict = new FormControl(4096, {nonNullable: true});
   readonly timeout = new FormControl(900, {nonNullable: true});
-  readonly attempts = new FormControl(2, {nonNullable: true});
+  readonly attempts = new FormControl(3, {nonNullable: true});
   readonly think = new FormControl('default', {nonNullable: true});
   readonly reviewed = new FormControl(false, {nonNullable: true});
   readonly oracleTypes = ORACLE_TYPES;

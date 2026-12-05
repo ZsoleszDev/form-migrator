@@ -386,7 +386,7 @@ class Options:
     num_ctx: int = 16384
     num_predict: int = 4096
     timeout: int = 900
-    attempts: int = 2
+    attempts: int = 3  # the first answer and two corrections: accuracy before speed
     think: str = "default"
     data_access: str = "service"
     instructions: str = ""
@@ -1164,8 +1164,11 @@ def reply_context(prepared: dict, options: Options):
         parameters=dto_dialect.signature(packet.get("signature") or packet.get("existing_method") or "")[2],
         sql_constants=frame_sql.statements(packet) if options.data_access == "service" else [],
         variables={e["name"]: e for e in packet.get("java_variables") or [] if e.get("name") and e.get("value")},
-        screen_items={(b["name"].upper(), i["name"].upper()): i.get("type") or "text"
-                      for b in packet.get("blocks") or [] for i in b.get("items") or [] if b.get("name") and i.get("name")})
+        # every screen value of a button (packet screen_items: BLOCK.ITEM -> type), and the items of the task's blocks
+        screen_items={**{tuple(key.upper().split(".", 1)): kind for key, kind in (packet.get("screen_items") or {}).items()
+                         if "." in key},
+                      **{(b["name"].upper(), i["name"].upper()): i.get("type") or "text"
+                         for b in packet.get("blocks") or [] for i in b.get("items") or [] if b.get("name") and i.get("name")}})
 
 
 def id_type(descriptor: dict) -> str:

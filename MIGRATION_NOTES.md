@@ -1,5 +1,20 @@
 # Következő változat (a 4.35 után) — minden metódust az AI ír a service-ben, tippekkel; entity és üres repository; valódi mentés, Forms-sorrend
 
+- **Az AI nem adhat le olyan kódot, amely létre nem hozott változót használ.** Ez eddig csak a céges projekt
+  fordításakor derült ki (`cannot find symbol`): a migrátor csak a szintaxist ellenőrizte. Most a végső kódban (a
+  helyi javítások után) metódusonként és blokk-hatókörrel megkeresi a deklarálatlan neveket és a meg nem írt
+  metódusok hívását. Ilyen például egy lefordított PL/SQL-változó (`lekSql`), egy `if`-ben deklarált, utána használt
+  név, vagy egy segédmetódusba át nem adott érték (`values`).
+  - Ha az érték egyértelmű, helyben deklarálja az első használat elé, abba a blokkba, amely minden használatot
+    tartalmaz. Ilyen a java-variables.json változója, vagy a gomb képernyőértéke, amelyet a feladat Forms-kódja
+    olvas (`ubiIgkod` → `PlsqlValues.text(values, "V_MY_ADLAP", "UBI_IGKOD")`).
+  - Minden mást pontos javítási kéréssel küld vissza a modellnek (a név és a metódus).
+  - A javítási körök alapszáma 2 helyett 3 (a pontosság fontosabb a sebességnél). A webes beállításban már elmentett
+    érték marad; a **Próbálkozások** mezőben 3-ra állítható.
+  - A system prompt egy rövid, általános szabályt kapott: minden változó abban a metódusban és blokkban legyen
+    deklarálva, ahol minden használata van; a segédmetódus paraméterként kapja meg az értékeit.
+  - A gomb válaszának ellenőrzése mostantól a képernyő összes értékének típusát ismeri (eddig csak a lekérdezett
+    blokkét), így a `:BLOKK.MEZŐ` kötése is pontos típust kap.
 - **A lekérdezőgomb lefut akkor is, ha a lekérdezett blokknak nincs elsődleges kulcsa.** AI módban a kulcs nélküli
   blokk eddig semmilyen adatvégpontot nem kapott, ezért a gomb sima akció lett. Az AI a WHERE-t parancsként küldte
   vissza (`SET_BLOCK_PROPERTY`, `EXECUTE_QUERY`), a képernyő ezt nem tudta lefuttatni, így lekérdezés sem indult. Az

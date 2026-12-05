@@ -331,7 +331,7 @@ maradt a PL/SQL-hívás vagy a `NOT_IMPLEMENTED` helyőrző; vagy a Java-kód ne
 
 ### Mi állítja meg a javaslatot, és mi nem
 
-Az arany középút: újabb AI-hívást (és két hívás után hibás vázlatot) csak az okoz, ami **nem fordulna le**, vagy
+Az arany középút: újabb AI-hívást (és három hívás után hibás vázlatot) csak az okoz, ami **nem fordulna le**, vagy
 **biztosan hibát adna futáskor**, vagy biztonsági kérdés. Minden mást a migrátor helyben javít, vagy
 figyelmeztetésként mutat, és a javaslat átvehető.
 
@@ -345,6 +345,15 @@ figyelmeztetésként mutat, és a javaslat átvehető.
 | `// REPOSITORY` blokk `service` módban | kimarad, figyelmeztetéssel (ha a kód hívja, az a hívásnál derül ki) |
 | a modell megírta egy generált adatbázis-rutin metódusát | a generált marad, megjegyzéssel |
 | `"…".formatted(x)` | helyben `String.format("…", x)` |
+| létre nem hozott változó, amelynek az értéke egyértelmű: a java-variables.json változója, vagy a gomb képernyőértéke (a nevéből: `ubiIgkod` → `V_MY_ADLAP.UBI_IGKOD`, ha a feladat Forms-kódja olvassa) | helyben deklarálja az első használat előtt, abban a blokkban, amely minden használatát tartalmazza (`String ubiIgkod = PlsqlValues.text(values, "V_MY_ADLAP", "UBI_IGKOD");`), megjegyzéssel |
+| bármely más létre nem hozott változó (egy lefordított PL/SQL-változó, egy `if`-ben deklarált és utána használt név, a segédmetódusba át nem adott érték), vagy meg nem írt metódus hívása | pontos javítási kérés a névvel és a metódussal: a fordító itt megállna (`cannot find symbol`) |
+
+**A létre nem hozott nevek ellenőrzése** (`frm_forms/java_names.py`) a helyi javítások utáni végső kódon fut,
+metódusonként, blokk-hatókörrel. Deklaráltnak számít a metódus paramétere, a helyi változó a deklarációjától a blokkja
+végéig, a lambda- és a `catch`-paraméter. Ismertnek számít a service mezője és metódusa, és amit az osztály deklarálás
+nélkül használ (az alaposztályé, a Lombok `log`-ja, a `log1x`). Ugyanígy a statikus import, és a migrátor által
+hozzáadott mezők (repository, java-variables.json, adatbázisrutin-osztály). Csillagos statikus importnál nem ítél.
+Eddig ez csak a fejlesztő buildjében derült ki.
 
 ### Ami lefordul, de futáskor hibázna
 

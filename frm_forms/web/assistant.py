@@ -50,7 +50,7 @@ class AssistantRequest(BaseModel):
     num_ctx: int = Field(default=16384, ge=4096, le=65536, strict=True)
     num_predict: int = Field(default=4096, ge=512, le=16384, strict=True)
     timeout: int = Field(default=900, ge=1, le=3600, strict=True)
-    attempts: int = Field(default=2, ge=1, le=3, strict=True)
+    attempts: int = Field(default=3, ge=1, le=3, strict=True)
     think: Literal["default", "disabled", "low", "medium", "high"] = "default"
     data_access: Literal["service", "jpa", "inline", "jdbc"] = "service"
     instructions: str = Field(default="", max_length=8000)
@@ -81,7 +81,7 @@ class AutoSettings(BaseModel):
     num_ctx: int = Field(default=16384, ge=4096, le=65536, strict=True)
     num_predict: int = Field(default=4096, ge=512, le=16384, strict=True)
     timeout: int = Field(default=900, ge=1, le=3600, strict=True)
-    attempts: int = Field(default=2, ge=1, le=3, strict=True)
+    attempts: int = Field(default=3, ge=1, le=3, strict=True)
     think: Literal["default", "disabled", "low", "medium", "high"] = "default"
     auto_run: bool = True
     auto_apply: bool = True
