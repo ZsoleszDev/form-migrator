@@ -652,7 +652,8 @@ def crud_evidence(op, model, discovery, values):
     return '\n'.join(lines)
 
 
-COMMON_TOOLS_CLASSES = ('SqlValues', 'RuleContext', 'FormsErrors', 'DbCalls', 'PlsqlValues', 'FormsPlsql', 'LovQuery', 'FormsChecks')
+COMMON_TOOLS_CLASSES = ('SqlValues', 'RuleContext', 'FormsErrors', 'DbCalls', 'DbRoutine', 'PlsqlValues', 'FormsPlsql', 'LovQuery',
+                        'FormsChecks')
 
 
 def common_tools_package(config) -> str:
@@ -661,19 +662,25 @@ def common_tools_package(config) -> str:
 
 LEGACY = re.compile(r'^[ \t]*// frm:legacy-begin[^\n]*\n.*?^[ \t]*// frm:legacy-end\n', re.S | re.M)
 LEGACY_MARKS = re.compile(r'^[ \t]*// frm:legacy-(?:begin|end)[^\n]*\n', re.M)
+AI_ONLY = re.compile(r'^[ \t]*// frm:ai-begin[^\n]*\n.*?^[ \t]*// frm:ai-end\n', re.S | re.M)
+AI_MARKS = re.compile(r'^[ \t]*// frm:ai-(?:begin|end)[^\n]*\n', re.M)
 
 
 def common_tools_source(config) -> str:
     """The CommonMigrateTools of the project's mode: backend_trigger_mode=ai leaves out what only the old plsql/java modes
-    use (the PL/SQL emulation, its output buffers, the JDBC LOV query); the same file for every module either way."""
+    use (the PL/SQL emulation, its output buffers, the JDBC LOV query), the old modes what only the AI mode uses (the
+    call of a database routine by its name through the EntityManager); the same file for every module either way."""
     text = (Path(__file__).with_name('templates') / 'CommonMigrateTools.java.tpl').read_text(encoding='utf-8')
     if config.get('backend_trigger_mode', 'ai') == 'ai':
-        text = LEGACY.sub('', text)
-        body = text[text.index('public final class'):]
-        # an import only the left-out parts used (MapSqlParameterSource of the JDBC LOV query)
-        text = re.sub(r'^import [\w.]+\.(\w+);\n', lambda m: m[0] if re.search(r'\b' + m[1] + r'\b', body) else '', text, flags=re.M)
+        text = AI_MARKS.sub('', LEGACY.sub('', text))
     else:
-        text = LEGACY_MARKS.sub('', text)
+        text = AI_ONLY.sub('', LEGACY_MARKS.sub('', text))
+    from .java_scan import java_mask
+    body = java_mask(text[text.index('public final class'):])
+    # an import only the left-out parts used (MapSqlParameterSource of the JDBC LOV query, the EntityManager)
+    text = re.sub(r'^import [\w.]+\.(\w+);\n', lambda m: m[0] if re.search(r'\b' + m[1] + r'\b', body) else '', text, flags=re.M)
+    # the project's JPA (jpa_namespace): javax.persistence or jakarta.persistence
+    text = text.replace('import javax.persistence.', 'import ' + (config.get('jpa_namespace') or 'javax') + '.persistence.')
     # the seams of the left-out parts: no blank line before a closing brace, never two blank lines
     text = re.sub(r'\n{3,}', '\n\n', re.sub(r'\n\n+([ \t]*\}\n)', r'\n\1', text))
     return text.replace('@@PACKAGE@@', common_tools_package(config))

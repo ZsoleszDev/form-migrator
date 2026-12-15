@@ -89,10 +89,22 @@ def scan(source):
     view,decoded=source_view(source);tokens,warnings=lex(view)
     lines=[m.start() for m in re.finditer('\n',view)]
     def line(pos):return bisect_right(lines,pos)+1
-    binds=[];calls=[];sql=[];matching={};stack=[]
+    binds=[];calls=[];sql=[];matching={};stack=[];spans=[]
     for n,t in enumerate(tokens):
         if t[0]=='(':stack.append(n)
         elif t[0]==')' and stack:matching[stack.pop()]=n
+    def statement_end(n):
+        # A SQL statement ends at its ';', or at the ')' that closes a parenthesis opened before it
+        # (FOR r IN (SELECT ...) LOOP): the code after it is PL/SQL again.
+        depth=0
+        for k in range(n+1,len(tokens)):
+            v=tokens[k][0]
+            if v=='(':depth+=1
+            elif v==')':
+                if not depth:return k
+                depth-=1
+            elif v==';' and not depth:return k
+        return len(tokens)
     for n,(word,start,end) in enumerate(tokens):
         prev=tokens[n-1][0] if n else '';nxt=tokens[n+1][0] if n+1<len(tokens) else ''
         if word.startswith(':') and word!=':=':
@@ -101,6 +113,7 @@ def scan(source):
         if word in {'SELECT','INSERT','UPDATE','DELETE','MERGE'} and prev not in {'.','FOR','ON','BEFORE','AFTER'}:
             last=next((k for k in range(n,len(tokens)) if tokens[k][0]==';'),len(tokens)-1)
             sql.append({'kind':word,'line':line(start),'text':view[start:tokens[last][2]],'execution':'not-executed'})
+            spans.append((n,statement_end(n)))
         if not re.fullmatch(IDENT+r'(?:\.'+IDENT+r')*',word) or word in KEYWORDS:continue
         if prev in {'PROCEDURE','FUNCTION','CURSOR','END','TYPE','SUBTYPE','RAISE','GOTO','TABLE','FROM','JOIN','INTO','UPDATE'}:continue
         if n>1 and tokens[n-2][0]=='INTO' and re.fullmatch(IDENT+r'(?:\.'+IDENT+r')*',prev):continue  # INSERT INTO t alias (columns)
@@ -123,6 +136,8 @@ def scan(source):
         kind='forms_builtin' if word in FORMS_BUILTINS or builtin(word) else 'sql_builtin' if word in SQL_FUNCTIONS else 'unresolved'
         calls.append({'name':word,'kind':kind,'line':line(start),'arguments':args,'text':view[start:call_end],
                       'target_ids':[],'signature_verified':False})
+        # A function inside a SQL statement runs in the database as part of that statement, never from the PL/SQL.
+        if any(a<n<b for a,b in spans):calls[-1]['in_sql']=True
     dynamic=any(tokens[n][0]=='EXECUTE' and tokens[n+1][0]=='IMMEDIATE' for n in range(len(tokens)-1))
     if dynamic:warnings.append('Dynamic SQL: runtime statement cannot be resolved statically')
     if decoded:warnings.append('Numeric whitespace entities decoded only in analysis view; original source retained')

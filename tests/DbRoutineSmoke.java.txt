@@ -1,0 +1,246 @@
+package hu.x.cl;
+
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.Proxy;
+import java.math.BigDecimal;
+import java.sql.CallableStatement;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import javax.persistence.EntityManager;
+import javax.persistence.PersistenceException;
+import org.hibernate.Session;
+import org.hibernate.jdbc.ReturningWork;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
+
+import hu.x.cl.CommonMigrateTools.DbRoutine;
+
+/** CommonMigrateTools.DbRoutine against a fake Oracle: NAME_RESOLVE, ALL_ARGUMENTS and the call itself. */
+public final class DbRoutineSmoke {
+    /** name -> {schema, part1, part2, part1_type} of DBMS_UTILITY.NAME_RESOLVE. */
+    static final Map<String, Object[]> RESOLVE = new HashMap<>();
+    /** owner|object|package -> ALL_ARGUMENTS rows {overload, position, name, in_out, data_type, defaulted}. */
+    static final Map<String, List<Object[]>> ARGS = new HashMap<>();
+    /** the routine call's text -> its OUT values by index. */
+    static final Map<String, Map<Integer, Object>> OUTS = new HashMap<>();
+    static final List<String> CALLS = new ArrayList<>();
+    static final List<Map<Integer, Object>> BOUND = new ArrayList<>();
+    static int resolves;
+
+    public static void main(String[] args) {
+        Connection connection = proxy(Connection.class, (p, m, a) -> {
+            if ("prepareCall".equals(m.getName())) {
+                return callable((String) a[0]);
+            }
+            if ("prepareStatement".equals(m.getName())) {
+                return prepared();
+            }
+            throw new UnsupportedOperationException(m.getName());
+        });
+        Session session = proxy(Session.class, (p, m, a) -> {
+            try {
+                return ((ReturningWork<?>) a[0]).execute(connection);
+            } catch (SQLException e) {  // Hibernate: JDBCException, a PersistenceException
+                PersistenceException wrapped = new PersistenceException(e.getMessage());
+                wrapped.initCause(e);
+                throw wrapped;
+            }
+        });
+        EntityManager em = proxy(EntityManager.class, (p, m, a) -> {
+            if ("unwrap".equals(m.getName()) && a[0] == Session.class) {
+                return session;
+            }
+            throw new UnsupportedOperationException(m.getName());
+        });
+
+        // A package procedure with an IN and an OUT parameter: the IN value comes back unchanged, the OUT one new.
+        RESOLVE.put("ANK_LEK.MAGSZEM_NEV", new Object[] {"ANK", "ANK_LEK", "MAGSZEM_NEV", 9});
+        ARGS.put("ANK|MAGSZEM_NEV|ANK_LEK", List.of(new Object[] {"0", 1, "P_KOD", "IN", "NUMBER", "N"},
+                new Object[] {"0", 2, "P_NEV", "OUT", "VARCHAR2", "N"}));
+        OUTS.put("BEGIN ank_lek.magszem_nev(?, ?); END;", map(2, "Kiss Anna"));
+        Object[] after = DbRoutine.call(em, "ank_lek.magszem_nev", new BigDecimal("5"), "régi");
+        check(new BigDecimal("5").equals(after[0]), "IN value unchanged");
+        check("Kiss Anna".equals(after[1]), "OUT value read: " + after[1]);
+        check(after.length == 2, "one value per argument");
+        check(BOUND.get(0).equals(map(1, new BigDecimal("5"))), "only the IN parameter is bound: " + BOUND.get(0));
+        DbRoutine.call(em, "ank_lek.magszem_nev", BigDecimal.ONE, null);
+        check(resolves == 1, "the signature is read once: " + resolves);
+
+        // A standalone function: an empty text is Oracle NULL, the result is read from the first parameter.
+        RESOLVE.put("ANK_AKIOK_TO_INPTIP", new Object[] {"ANK", null, "ANK_AKIOK_TO_INPTIP", 8});
+        ARGS.put("ANK|ANK_AKIOK_TO_INPTIP|-", List.of(new Object[] {"0", 0, null, "OUT", "VARCHAR2", "N"},
+                new Object[] {"0", 1, "P_AKIOK", "IN", "NUMBER", "N"}));
+        OUTS.put("BEGIN ? := ANK_AKIOK_TO_INPTIP(?); END;", map(1, "INP"));
+        check("INP".equals(DbRoutine.function(em, "ANK_AKIOK_TO_INPTIP", "")), "function result");
+        Map<Integer, Object> bound = BOUND.get(BOUND.size() - 1);
+        check(bound.containsKey(2) && bound.get(2) == null, "empty text bound as NULL: " + bound);
+
+        // IN OUT with a defaulted parameter the call leaves out.
+        RESOLVE.put("PKG.P", new Object[] {"ANK", "PKG", "P", 9});
+        ARGS.put("ANK|P|PKG", List.of(new Object[] {"0", 1, "P_SZAM", "IN/OUT", "NUMBER", "N"},
+                new Object[] {"0", 2, "P_MOD", "IN", "VARCHAR2", "Y"}));
+        OUTS.put("BEGIN PKG.P(?); END;", map(1, new BigDecimal("7")));
+        check(new BigDecimal("7").equals(DbRoutine.call(em, "PKG.P", BigDecimal.TEN)[0]), "IN OUT value read");
+
+        // A procedure without parameters (no ALL_ARGUMENTS row in newer databases).
+        RESOLVE.put("PKG.Z", new Object[] {"ANK", "PKG", "Z", 9});
+        check(DbRoutine.call(em, "PKG.Z").length == 0, "no parameters");
+        check(CALLS.contains("BEGIN PKG.Z; END;"), "parameterless call: " + CALLS);
+
+        // The errors say what is wrong, in the user's language.
+        expect(() -> DbRoutine.call(em, "NINCS.ILYEN"), HttpStatus.NOT_IMPLEMENTED, "nincs ilyen rutin: NINCS.ILYEN");
+        RESOLVE.put("PKG.O", new Object[] {"ANK", "PKG", "O", 9});
+        ARGS.put("ANK|O|PKG", List.of(new Object[] {"1", 1, "P_A", "IN", "NUMBER", "N"},
+                new Object[] {"2", 1, "P_B", "IN", "VARCHAR2", "N"}));
+        expect(() -> DbRoutine.call(em, "PKG.O", "x"), HttpStatus.NOT_IMPLEMENTED, "túlterhelt");
+        RESOLVE.put("PKG.T", new Object[] {"ANK", "PKG", "T", 9});
+        ARGS.put("ANK|T|PKG", List.<Object[]>of(new Object[] {"0", 1, "P_LISTA", "IN", "TABLE", "N"}));
+        expect(() -> DbRoutine.call(em, "PKG.T", "x"), HttpStatus.NOT_IMPLEMENTED, "(TABLE) JDBC-n át nem");
+        RESOLVE.put("PKG.BO", new Object[] {"ANK", "PKG", "BO", 9});
+        ARGS.put("ANK|BO|PKG", List.<Object[]>of(new Object[] {"0", 1, "P_OK", "OUT", "PL/SQL BOOLEAN", "N"}));
+        expect(() -> DbRoutine.call(em, "PKG.BO", (Object) null), HttpStatus.NOT_IMPLEMENTED, "BOOLEAN paraméter");
+
+        // PL/SQL BOOLEAN: a Boolean in Java, 1/0 through JDBC (IF ank_jog.irhat THEN ...).
+        RESOLVE.put("ANK_JOG.IRHAT", new Object[] {"ANK", "ANK_JOG", "IRHAT", 9});
+        ARGS.put("ANK|IRHAT|ANK_JOG", List.<Object[]>of(new Object[] {"0", 0, null, "OUT", "PL/SQL BOOLEAN", "N"}));
+        OUTS.put("BEGIN ? := CASE ANK_JOG.IRHAT WHEN TRUE THEN 1 WHEN FALSE THEN 0 END; END;", map(1, BigDecimal.ONE));
+        check(Boolean.TRUE.equals(DbRoutine.function(em, "ANK_JOG.IRHAT")), "BOOLEAN result: " + CALLS);
+        RESOLVE.put("PKG.B", new Object[] {"ANK", "PKG", "B", 9});
+        ARGS.put("ANK|B|PKG", List.<Object[]>of(new Object[] {"0", 1, "P_JEL", "IN", "PL/SQL BOOLEAN", "N"}));
+        DbRoutine.call(em, "PKG.B", Boolean.FALSE);
+        check(CALLS.get(CALLS.size() - 1).equals("BEGIN PKG.B((CASE ? WHEN 1 THEN TRUE WHEN 0 THEN FALSE END)); END;"),
+                "BOOLEAN parameter: " + CALLS);
+        check(BOUND.get(BOUND.size() - 1).equals(map(1, BigDecimal.ZERO)), "FALSE bound as 0: " + BOUND);
+        expect(() -> DbRoutine.function(em, "PKG.P", BigDecimal.ONE), HttpStatus.NOT_IMPLEMENTED, "függvényként");
+        // RAISE_APPLICATION_ERROR of the routine: a business message, like any other SQL of the module.
+        RESOLVE.put("PKG.HIBA", new Object[] {"ANK", "PKG", "HIBA", 9});
+        ARGS.put("ANK|HIBA|PKG", List.<Object[]>of(new Object[] {"0", 1, "P_KOD", "IN", "NUMBER", "N"}));
+        expect(() -> DbRoutine.call(em, "PKG.HIBA", BigDecimal.ONE), HttpStatus.UNPROCESSABLE_ENTITY, "Hibás kód");
+        try {
+            DbRoutine.call(em, "x; drop table t", BigDecimal.ONE);
+            throw new AssertionError("an invalid name is refused");
+        } catch (IllegalArgumentException expected) {
+            check(expected.getMessage().contains("Érvénytelen rutinnév"), expected.getMessage());
+        }
+        System.out.println("db routine assertions passed");
+    }
+
+    static Map<Integer, Object> map(int index, Object value) {
+        Map<Integer, Object> result = new HashMap<>();
+        result.put(index, value);
+        return result;
+    }
+
+    static void check(boolean condition, String what) {
+        if (!condition) {
+            throw new AssertionError(what);
+        }
+    }
+
+    static void expect(Runnable call, HttpStatus status, String text) {
+        try {
+            call.run();
+        } catch (ResponseStatusException e) {
+            check(e.status == status, "status " + e.status + " for " + e.getMessage());
+            check(e.getMessage().contains(text), "message: " + e.getMessage());
+            return;
+        }
+        throw new AssertionError("no error: " + text);
+    }
+
+    static <T> T proxy(Class<T> type, InvocationHandler handler) {
+        return type.cast(Proxy.newProxyInstance(DbRoutineSmoke.class.getClassLoader(), new Class<?>[] {type}, handler));
+    }
+
+    static CallableStatement callable(String sql) {
+        Map<Integer, Object> in = new HashMap<>();
+        Map<Integer, Object> out = new HashMap<>();
+        return proxy(CallableStatement.class, (p, m, a) -> {
+            switch (m.getName()) {
+                case "setString":
+                case "setObject":
+                    in.put((Integer) a[0], a[1]);
+                    return null;
+                case "setNull":
+                    in.put((Integer) a[0], null);
+                    return null;
+                case "registerOutParameter":
+                case "close":
+                    return null;
+                case "execute":
+                    if (sql.contains("NAME_RESOLVE")) {
+                        resolves++;
+                        Object[] r = RESOLVE.get((String) in.get(1));
+                        if (r == null) {
+                            throw new SQLException("ORA-06564: object " + in.get(1) + " does not exist", "65000", 6564);
+                        }
+                        out.put(2, r[0]);
+                        out.put(3, r[1]);
+                        out.put(4, r[2]);
+                        out.put(5, null);
+                        out.put(6, r[3]);
+                        return false;
+                    }
+                    if (sql.contains("HIBA")) {
+                        throw new SQLException("ORA-20001: Hibás kód\nORA-06512: at line 1", "72000", 20001);
+                    }
+                    CALLS.add(sql);
+                    BOUND.add(in);
+                    out.putAll(OUTS.getOrDefault(sql, new HashMap<>()));
+                    return false;
+                case "getString":
+                    return (String) out.get(a[0]);
+                case "getInt":
+                    return ((Number) out.get(a[0])).intValue();
+                case "getBigDecimal":
+                    return (BigDecimal) out.get(a[0]);
+                case "getObject":
+                    return out.get(a[0]);
+                default:
+                    throw new UnsupportedOperationException(m.getName());
+            }
+        });
+    }
+
+    static PreparedStatement prepared() {
+        String[] key = new String[3];
+        return proxy(PreparedStatement.class, (p, m, a) -> {
+            switch (m.getName()) {
+                case "setString":
+                    key[(Integer) a[0] - 1] = (String) a[1];
+                    return null;
+                case "executeQuery":
+                    return rows(ARGS.getOrDefault(key[0] + "|" + key[1] + "|" + key[2], List.of()));
+                case "close":
+                    return null;
+                default:
+                    throw new UnsupportedOperationException(m.getName());
+            }
+        });
+    }
+
+    static ResultSet rows(List<Object[]> rows) {
+        int[] at = {-1};
+        return proxy(ResultSet.class, (p, m, a) -> {
+            switch (m.getName()) {
+                case "next":
+                    return ++at[0] < rows.size();
+                case "getString":
+                    Object value = rows.get(at[0])[(Integer) a[0] - 1];
+                    return value == null ? null : value.toString();
+                case "getInt":
+                    return ((Number) rows.get(at[0])[(Integer) a[0] - 1]).intValue();
+                case "close":
+                    return null;
+                default:
+                    throw new UnsupportedOperationException(m.getName());
+            }
+        });
+    }
+}

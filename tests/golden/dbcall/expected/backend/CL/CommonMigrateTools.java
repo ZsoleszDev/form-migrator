@@ -39,7 +39,7 @@ import org.springframework.web.server.ResponseStatusException;
  */
 public final class CommonMigrateTools {
     /** A változat, amelyet a generált modulok várnak. */
-    public static final String VERSION = "9";
+    public static final String VERSION = "10";
 
     private CommonMigrateTools() {
         // Csak statikus segédek.
@@ -420,33 +420,36 @@ public final class CommonMigrateTools {
 
         private static Object[] run(NamedParameterJdbcTemplate jdbc, String sql, Param[] params) {
             try {
-                CallableStatementCallback<Object[]> callback = cs -> {
-                    for (int i = 0; i < params.length; i++) {
-                        Param p = params[i];
-                        if (p.in()) {
-                            if (p.value() == null) {
-                                cs.setNull(i + 1, p.type());
-                            } else {
-                                cs.setObject(i + 1, p.value(), p.type());
-                            }
-                        }
-                        if (p.out()) {
-                            cs.registerOutParameter(i + 1, p.type());
-                        }
-                    }
-                    cs.execute();
-                    Object[] result = new Object[params.length];
-                    for (int i = 0; i < params.length; i++) {
-                        if (params[i].out()) {
-                            result[i] = read(cs, i + 1, params[i].type());
-                        }
-                    }
-                    return result;
-                };
+                CallableStatementCallback<Object[]> callback = cs -> execute(cs, params);
                 return jdbc.getJdbcTemplate().execute(sql, callback);
             } catch (DataAccessException e) {
                 throw FormsErrors.translate(e);
             }
+        }
+
+        /** Köti a paramétereket, futtatja a hívást: az OUT értékek a pozíciójukon. */
+        private static Object[] execute(CallableStatement cs, Param... params) throws SQLException {
+            for (int i = 0; i < params.length; i++) {
+                Param p = params[i];
+                if (p.in()) {
+                    if (p.value() == null) {
+                        cs.setNull(i + 1, p.type());
+                    } else {
+                        cs.setObject(i + 1, p.value(), p.type());
+                    }
+                }
+                if (p.out()) {
+                    cs.registerOutParameter(i + 1, p.type());
+                }
+            }
+            cs.execute();
+            Object[] result = new Object[params.length];
+            for (int i = 0; i < params.length; i++) {
+                if (params[i].out()) {
+                    result[i] = read(cs, i + 1, params[i].type());
+                }
+            }
+            return result;
         }
 
         private static Object read(CallableStatement cs, int index, int type) throws SQLException {

@@ -185,7 +185,8 @@ public interface AppAccountRepository extends JpaRepository<AppAccountDomain, ja
         self.assertEqual(result.response["status"], "needs_context")
         self.assertEqual(result.response["missing_context"], ["PKG_ACCOUNT.CHECK_LIMIT forrása"])
         self.assertEqual(len(result.response["repositories"]), 1)
-        self.assertTrue(any("PKG_ACCOUNT.CHECK_LIMIT" in warning for warning in result.warnings))
+        # shown once: the screen and REVIEW.md list missing_context on their own, not again among the warnings
+        self.assertFalse(any("PKG_ACCOUNT.CHECK_LIMIT" in warning for warning in result.warnings))
 
     def test_a_spring_data_interface_is_the_repository_and_unknown_ones_are_corrected(self):
         # The repository is an interface extending JpaRepository: a Spring Data method name is a method of it, findById

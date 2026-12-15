@@ -295,6 +295,8 @@ def prepare_workspace(output: Path) -> dict:
                 contracts[file.name] = file.read_text(encoding="utf-8")
         sheet = schema_sheet(output, sources, blocks, schema_bundle)
         routines, unavailable = db_routines.plan(sources, procedures, catalog, effective["module"])
+        # without a reviewed signature: called by their name through DbRoutine (data access "service")
+        by_name, refused_by_name, by_name_calls = db_routines.by_name(sources, ir, catalog, routines)
         external = (action or {}).get("external_calls")
         if external is None:
             # A hook or the start-up code: its PKG.PROC calls (an undotted unknown name is mostly an Oracle built-in).
@@ -320,6 +322,9 @@ def prepare_workspace(output: Path) -> dict:
                   "source_module_sha256": ir.get("source_sha256"),
                   "external_calls": external,
                   "db_routines": routines, "unavailable_routines": unavailable,
+                  "routines_by_name": by_name, "routines_by_name_refused": refused_by_name,
+                  "routines_by_name_calls": by_name_calls,
+                  "attached_libraries": attached_libraries(ir),
                   # an AI button: the types of the screen's values (action_java translates a simple one itself)
                   "screen_items": screen_items(ir) if manual and ai_mode and not frame else {},
                   "module_gate": plan.get("module_gate", {}),
@@ -492,12 +497,14 @@ public final class {repository} {{
 def validate_response(value: object) -> dict:
     """The normalized answer a proposal stores (see assistant_reply); re-checked before apply."""
     keys = set(RESPONSE_SCHEMA["required"])
-    if not isinstance(value, dict) or not keys <= set(value) or set(value) - keys - {"repositories", "dtos"} or value["status"] not in {"proposal", "needs_context", "draft"}:
+    if not isinstance(value, dict) or not keys <= set(value) or set(value) - keys - {"repositories", "dtos", "unverified_routines"} or value["status"] not in {"proposal", "needs_context", "draft"}:
         raise MigrationError("Az AI-válasz nem követi a Java-javaslat sémáját.")
     for key, limit in (("summary", 4000), ("body", 60000), ("private_methods", 40000)):
         if not isinstance(value[key], str) or len(value[key]) > limit:
             raise MigrationError("Hibás vagy túl hosszú AI-mező: " + key)
-    for key in ("imports", "assumptions", "missing_context", "test_cases"):
+    for key in ("imports", "assumptions", "missing_context", "test_cases", "unverified_routines"):
+        if key not in value:
+            continue
         if not isinstance(value[key], list) or len(value[key]) > 100 or not all(isinstance(s, str) and len(s) <= 3000 for s in value[key]):
             raise MigrationError("Hibás AI-lista: " + key)
     from .jpa_assistant import validate_extras
@@ -544,6 +551,18 @@ def validate_response(value: object) -> dict:
         if not match: raise MigrationError("Csak privát segédmetódus adható meg, mező és inicializáló nem.")
         helpers = helpers[matching_brace(helpers, match.end() - 1) + 1:].strip()
     return value
+
+
+def attached_libraries(model: dict) -> list[str]:
+    """The names of the Forms libraries (PLL) the form attaches: a routine the database does not have is often there."""
+    from .libraries import library_name
+    from .xmlmodel import get
+    names = []
+    for library in model.get("libraries", []):
+        found = library_name(Path(get(library, "Name") or get(library, "LibraryLocation") or "")) if library else ""
+        if found and found not in names:
+            names.append(found)
+    return names
 
 
 def common_tool_imports(output: Path) -> dict[str, str]:
@@ -1164,6 +1183,9 @@ def reply_context(prepared: dict, options: Options):
         parameters=dto_dialect.signature(packet.get("signature") or packet.get("existing_method") or "")[2],
         sql_constants=frame_sql.statements(packet) if options.data_access == "service" else [],
         variables={e["name"]: e for e in packet.get("java_variables") or [] if e.get("name") and e.get("value")},
+        by_name=frozenset(packet.get("routines_by_name") or []) if options.data_access == "service" else frozenset(),
+        by_name_calls=frozenset(packet.get("routines_by_name_calls") or []) if options.data_access == "service" else frozenset(),
+        libraries=tuple(packet.get("attached_libraries") or []),
         # every screen value of a button (packet screen_items: BLOCK.ITEM -> type), and the items of the task's blocks
         screen_items={**{tuple(key.upper().split(".", 1)): kind for key, kind in (packet.get("screen_items") or {}).items()
                          if "." in key},
@@ -1397,7 +1419,10 @@ def _propose(prepared, options, cache, request, log, assistant_reply, jpa_assist
     lines = ["# Java-javaslat: " + packet["method"], "", response["summary"], "",
              "Állapot: " + response["status"] + ". A Java-fordítás és a működési tesztek még nem futottak.",
              "AI-napló: " + log.data["id"] + " (a küldött prompt és az AI nyers válasza).", ""]
-    for label, values in (("Hiányzó kontextus", response["missing_context"]), ("Feltételezések", response["assumptions"]),
+    for label, values in (("Hiányzó kontextus", response["missing_context"]),
+                           ("Ellenőrizetlen adatbázis-rutinok (a nevükkel hívva, TODO-val jelölve)",
+                            response.get("unverified_routines", [])),
+                           ("Feltételezések", response["assumptions"]),
                            ("Feldolgozási figyelmeztetések", extraction.get("warnings", [])),
                            ("Ellenőrizendő tesztesetek", response["test_cases"]), ("JDBC adatmodellek", notes),
                            ("Determinisztikus formázás", [path + ": " + info["status"] + (" — " + info["reason"] if info.get("reason") else "")

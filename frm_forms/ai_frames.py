@@ -430,7 +430,8 @@ def outside_calls(sources: list[str], model: dict, skip: list[str] = ()) -> list
     blocks = {b["name"].upper() for b in model.get("blocks", [])}
     found = []
     for source in sources:
-        names = [c["name"].upper() for c in scan(source)["calls"] if c["kind"] == "unresolved"]
+        # a function inside a SQL statement runs in the database with the statement: nothing to call or miss
+        names = [c["name"].upper() for c in scan(source)["calls"] if c["kind"] == "unresolved" and not c.get("in_sql")]
         names += dotted_references(code_text(source))
         for name in names:
             head = name.split(".")[0]
@@ -511,9 +512,9 @@ def code_facts(sources: list[str], model: dict, own: str | None = None, framewor
     if calls:
         shown = ", ".join(calls[:MAX_OUTSIDE_CALLS]) + (f" és még {len(calls) - MAX_OUTSIDE_CALLS}"
                                                          if len(calls) > MAX_OUTSIDE_CALLS else "")
-        notes.append("Nem a modul kódja (adatbázis-rutin vagy nem csatolt könyvtár, a forrása itt nincs): "
-                     + shown + ". Ha a feladat ad rá metódust, azt hívd; különben ne találd ki, mit "
-                     "csinál: írd a MISSING alá.")
+        notes.append("Nem a modul kódja (adatbázis-rutin vagy csatolt könyvtár, a forrása itt nincs): "
+                     + shown + ". Ne találd ki, mit csinál: hívd úgy, ahogy a feladat megadja, különben írd a "
+                     "MISSING alá.")
     state = package_state(sources, model)
     if state:
         notes.append("Forms-csomagváltozó (a Forms a hívások között megőrzi, a Java-szolgáltatás nem): "

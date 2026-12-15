@@ -52,7 +52,9 @@ WILDCARD_NAMES = {'org.springframework.web.bind.annotation': {
 
 
 OMIT_PACKAGE = {'on': False}
-KEEP_PACKAGE = {'CommonMigrateTools.java'}  # shared helper: its package is configured, not module-specific
+# The shared helper: its package is configured, not module-specific, and its javax/jakarta imports already follow
+# jpa_namespace (compact_backend.common_tools_source), so they stay.
+KEEP_PACKAGE = {'CommonMigrateTools.java'}
 
 
 def configure(mapping: dict, omit_package: bool = False) -> None:
@@ -183,7 +185,7 @@ def tidy(text: str, origin: str = '', *, mapping=None, omit_package=None, preser
             # The map wins over the generator's own import of the same name.
             return match.group(0) if fqn == mapped and fqn.rsplit('.', 1)[1] in identifiers else ''
         if fqn.startswith(PROJECT_SPECIFIC):
-            return ''
+            return match.group(0) if origin in KEEP_PACKAGE and fqn.rsplit('.', 1)[1] in identifiers else ''
         if static or wildcard or not fqn.startswith(STANDARD):
             return match.group(0)
         simple = fqn.rsplit('.', 1)[1]

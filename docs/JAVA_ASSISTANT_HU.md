@@ -110,8 +110,9 @@ A kommentben a kód szövegén túl az is áll, amit a modell a kódból nehezen
 - **A modulon kívüli hívások** (gombnál és hooknál): ami nem Forms- vagy SQL-beépítés, nem a form vagy egy csatolt
   könyvtár programegysége, és nem maga a kód deklarálja. Ide tartozik a zárójel nélküli csomaghívás és -változó is
   (`IF ank_jog.irhat THEN`), az SQL-utasításokon és a szöveges literálokon kívül. A kódjuk nem látszik, ezért a
-  modell nem találhatja ki, mit csinálnak: ha a feladat ad rájuk metódust, azt hívja, különben a MISSING alá írja.
-  Az Oracle-csomagok (`DBMS_`, `UTL_` …) és a keretrendszer hívásai (`qms$`, `cg$`) nincsenek a listában.
+  modell nem találhatja ki, mit csinálnak: úgy hívja őket, ahogy a feladat megadja (lásd lent), különben a MISSING
+  alá írja. Az SQL-utasításon belül hívott függvény nincs a listában: az az SQL-lel együtt az adatbázisban fut.
+  Az Oracle-csomagok (`DBMS_`, `UTL_` …) és a keretrendszer hívásai (`qms$`, `cg$`) sincsenek benne.
 - **A Forms-csomagváltozók** (gombnál és hooknál), azzal, hogy a kód írja, olvassa vagy mindkettő
   (`RENDELES_PKG.G_UTOLSO (írja)`). A Forms a hívások között megőrzi őket, a Java-szolgáltatás nem: a kódon belül
   helyi változó lesz belőlük, és ha egy másik hívás olvassa, a modell a NOTES alá írja.
@@ -275,6 +276,35 @@ használata előtt, legfeljebb 5 sorral fölötte jön létre.
 A kódban hívott adatbázis-rutinoknál (igazolt szignatúrával) a kérés megmondja a hívás módját: függvényt
 `SELECT PKG.F(:a) FROM DUAL`-lal, IN paraméteres eljárást `BEGIN PKG.P(:a); END;`-dal, OUT paraméteresnél
 `StoredProcedureQuery`-vel. A rutin az Oracle-ben fut tovább, az AI nem írja újra.
+
+### Aláírás nélküli rutin: hívás a nevével
+
+Ha egy hívott rutin aláírása nincs a schema.json-ban (nem futott rá a `dictionary-sql`/`dictionary-import`), a
+service (`service` adatelérés) a nevével hívja, a `CommonMigrateTools.DbRoutine` segéddel:
+
+```java
+// TODO: ellenőrizetlen adatbázis-rutin: ANK_NAPLO.MENTES (az aláírását futáskor az adatbázisból olvassa ki).
+Object[] after = DbRoutine.call(entityManager, "ANK_NAPLO.MENTES", id, statusz, nev);
+nev = SqlValues.text(after[2]);
+// TODO: ellenőrizetlen adatbázis-rutin: ANK_JOG.IRHAT (az aláírását futáskor az adatbázisból olvassa ki).
+if (Boolean.TRUE.equals(DbRoutine.function(entityManager, "ANK_JOG.IRHAT"))) { … }
+```
+
+- A `call` a paraméterek hívás utáni értékét adja: OUT és IN OUT helyen az újat, IN helyen a bemenőt változatlanul.
+  Így minden átadott változó visszaírható, a paraméterek irányának ismerete nélkül.
+- A segéd az első hívásnál feloldja a nevet, ahogy a PL/SQL (`DBMS_UTILITY.NAME_RESOLVE`), és az `ALL_ARGUMENTS`-ből
+  kiolvassa a paraméterek irányát és típusát (szám, szöveg, dátum, PL/SQL BOOLEAN); a futó alkalmazás ezt
+  hívásmódonként egyszer kérdezi le. A hívás az EntityManager kapcsolatán, a modul többi SQL-jével egy tranzakcióban
+  fut (Hibernate `Session.doReturningWork`).
+- Érthető hibát ad (HTTP 501), ha a rutin nincs az adatbázisban, túlterhelt és a paraméterszám nem dönti el a
+  változatot, vagy egy paramétere JDBC-n át nem adható át (rekord, kollekció, kimenő BOOLEAN). A
+  `RAISE_APPLICATION_ERROR` üzleti üzenet marad (422), mint a modul többi SQL-jénél.
+- A TODO-sort a migrátor írja a hívás fölé (rutinonként az elsőhöz). Ha a form csatolt könyvtárat használ, a sor a
+  nevét is mondja: a Forms előbb a csatolt könyvtárban keresi a rutint, és csak utána az adatbázisban.
+- A felület külön dobozban sorolja fel ezeket a rutinokat; a javaslat beilleszthető. Ha a modell kihagyja egy rutin
+  hívását, vagy a hívás helyett a MISSING alá írja, pontos javítási kérés megy vissza.
+- Nevesített paraméteres hívás (`p(a => 1)`) aláírás nélkül nem hívható így (a paraméterek sorrendje ismeretlen): az
+  továbbra is a MISSING alá kerül.
 
 A táblák szerkezete, az entity Java-forrása, a modul DTO-/XML-/képernyőleltára, a hívásgráf és a többi végpont nem
 megy el. A **Kiegészítő forrás** mező tartalma csak akkor kerül a kérésbe, ha kitöltöd.
@@ -542,7 +572,8 @@ A Controller, az URL, a service-interface és a meglévő request/result DTO API
 
 Ha a válaszban `MISSING:` lista van, a javaslat állapota „További adat szükséges”: a hiányzó elemek
 és az elkészült vázlat látszik, letölthető, de nem illeszthető be. Add meg a hiányzó rutint vagy céges
-API-t a **Kiegészítő forrás (ha az AI kéri)** részben, és futtasd újra.
+API-t a **Kiegészítő forrás (ha az AI kéri)** részben, és futtasd újra. Az aláírás nélküli adatbázis-rutin nem
+ilyen: azt a kód a nevével hívja (lásd „Aláírás nélküli rutin: hívás a nevével”).
 
 ## Ha nem jön használható javaslat
 

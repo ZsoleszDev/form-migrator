@@ -49,7 +49,7 @@ interface ExtractionReport {
 }
 interface Proposal extends ProposalSummary {
   apply_allowed: boolean; cached?: boolean; helper_notes: string[]; exchange_id?: string; extraction?: Partial<ExtractionReport>;
-  response: {summary: string; missing_context: string[]; assumptions: string[]; test_cases: string[]};
+  response: {summary: string; missing_context: string[]; unverified_routines?: string[]; assumptions: string[]; test_cases: string[]};
   files: {target: string; candidate: string}[];
   validation: {java_parse: string; deterministic_format?: Record<string, {status: string; reason?: string}>};
 }
@@ -292,6 +292,12 @@ ORDER BY column_id;</pre>
                 @if (result.response.missing_context.length) {
                   <p-message severity="warn">Az AI szerint ez hiányzik: {{ result.response.missing_context.join(' · ') }}
                     @if (result.status === 'needs_context') { A vázlat megtekinthető, de nem illeszthető be: add meg a hiányzó forrást a Kiegészítő forrás részben, és futtasd újra. }
+                  </p-message>
+                }
+                @if (result.response.unverified_routines?.length) {
+                  <p-message severity="warn">Ellenőrizetlen adatbázis-rutin: {{ result.response.unverified_routines!.join(' · ') }}.
+                    A kód a nevével hívja (TODO jelöli), így beilleszthető és lefut: az aláírását futáskor az adatbázisból olvassa ki.
+                    Ha a rutin nincs az adatbázisban (például a form csatolt könyvtárában van), a hívás hibát ad: akkor add meg a forrását a Kiegészítő forrás részben, és futtasd újra.
                   </p-message>
                 }
                 @for (warning of result.extraction?.warnings ?? []; track $index) { <p-message severity="warn">{{ warning }}</p-message> }

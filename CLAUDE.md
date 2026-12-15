@@ -86,8 +86,10 @@ blokk-hatókörrel); az egyértelmű értékűt (java-variables.json, a gomb ké
 - SQL csak az `entityManager` natív lekérdezéseivel, nevesített paraméterekkel (`SqlValues.bind`). Repository és
   JDBC nincs a service-ben; a JPA Domain és az üres repository a fejlesztőé.
 - `CommonMigrateTools` (sablon: `frm_forms/templates/CommonMigrateTools.java.tpl`): `SqlValues`, `RuleContext`,
-  `FormsErrors`, `PlsqlValues` (képernyőértékek: `text`/`number`/`datetime`/`put`), `LovQuery`. Projektenként egy
-  példány. Ha változik, emeld a `VERSION`-t: a régi példányra a migrátor figyelmeztet (`project_deploy`).
+  `FormsErrors`, `PlsqlValues` (képernyőértékek: `text`/`number`/`datetime`/`put`), `LovQuery`, és AI módban
+  `DbRoutine` (aláírás nélküli adatbázis-rutin hívása a nevével; a hívás fölé a migrátor TODO-t ír). Projektenként
+  egy példány. Ha változik, emeld a `VERSION`-t: a régi példányra a migrátor figyelmeztet (`project_deploy`). Az
+  AI-módú részt `// frm:ai-begin`/`// frm:ai-end`, a régi módokét `// frm:legacy-begin`/`-end` keretezi.
 - A `java-variables.json` mezői (például `formsCommonsRepository`) a service-ben használhatók.
 - Kulcs nélküli adatbázisblokk (AI mód, `rules.NO_KEY`): olvasható (lista, keresés, lekérdezőgomb), de JPA Domaint és
   írási végpontot (új rekord, módosítás, törlés) csak kulccsal kap.

@@ -1,5 +1,24 @@
 # Következő változat (a 4.35 után) — minden metódust az AI ír a service-ben, tippekkel; entity és üres repository; valódi mentés, Forms-sorrend
 
+- **Az aláírás nélküli adatbázis-rutin már nem állítja meg a javaslatot: a kód a nevével hívja, TODO-val jelölve.**
+  Eddig a modell a MISSING alá írta az olyan eljárást vagy függvényt, amelynek az aláírása nincs a schema.json-ban,
+  és a vázlat nem volt beilleszthető. Most a service a rutint a nevével hívja az adatbázisban, ahogy a Forms-kód:
+  `DbRoutine.call(entityManager, "PKG.PROC", a, b)` (a hívás utáni paraméterértékekkel, így az OUT paraméter is
+  visszaírható) és `DbRoutine.function(entityManager, "PKG.FUNC", a)`.
+  - Az új `CommonMigrateTools.DbRoutine` (10. változat) az első hívásnál feloldja a nevet, ahogy a PL/SQL
+    (`DBMS_UTILITY.NAME_RESOLVE`: szinonima, aktuális séma), és az `ALL_ARGUMENTS`-ből kiolvassa a paraméterek
+    irányát és típusát. A hívás az EntityManager kapcsolatán, a modul többi SQL-jével egy tranzakcióban fut
+    (Hibernate). A PL/SQL BOOLEAN eredmény és bemenő paraméter is működik (`IF ank_jog.irhat THEN`).
+  - Ha a rutin nincs az adatbázisban (például a form csatolt könyvtárában van), a hívás érthető hibát ad (501), és
+    megnevezi a rutint. Túlterhelt, BOOLEAN kimenő vagy JDBC-n át nem átadható típusú paraméternél ugyanígy.
+  - A migrátor minden ilyen hívás fölé TODO-sort ír (`// TODO: ellenőrizetlen adatbázis-rutin: …`); ha a form
+    csatolt könyvtárat használ, a nevét is (a Forms előbb ott keresi a rutint). A felület külön dobozban mutatja
+    őket, a javaslat beilleszthető.
+  - Ha a modell kihagyja a rutin hívását, vagy a hívás helyett a MISSING alá írja, pontos javítási kérés megy
+    vissza. A reviewed aláírású rutin (dictionary-import) továbbra is típusos hívást kap, TODO nélkül.
+  - Az SQL-utasításon belül hívott függvény (`SELECT pkg.f(x) … FROM …`) eddig hiányzó forrásnak számított, pedig
+    az SQL-lel együtt az adatbázisban fut. Most nem kerül a hiányzók közé.
+  - A felületen a hiányzó források listája egyszer jelenik meg (eddig a figyelmeztetések között is).
 - **Az AI nem adhat le olyan kódot, amely létre nem hozott változót használ.** Ez eddig csak a céges projekt
   fordításakor derült ki (`cannot find symbol`): a migrátor csak a szintaxist ellenőrizte. Most a végső kódban (a
   helyi javítások után) metódusonként és blokk-hatókörrel megkeresi a deklarálatlan neveket és a meg nem írt

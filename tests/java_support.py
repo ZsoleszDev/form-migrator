@@ -77,6 +77,8 @@ def write_stubs(root: Path) -> list[Path]:
         'org.springframework.jdbc.core.namedparam.MapSqlParameterSource': 'public class MapSqlParameterSource implements SqlParameterSource { private final java.util.Map<String,Object> values = new java.util.HashMap<>(); public Object getValue(String key) { return values.get(key); } public MapSqlParameterSource addValue(String k, Object v) { values.put(k,v); return this; } public MapSqlParameterSource addValue(String k, Object v, int type) { return addValue(k,v); } }',
         'org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate': 'public class NamedParameterJdbcTemplate { public NamedParameterJdbcTemplate() {} public NamedParameterJdbcTemplate(Object source) {} public <T> java.util.List<T> query(String s, SqlParameterSource p, org.springframework.jdbc.core.RowMapper<T> m) { return java.util.List.of(); } public int update(String s, SqlParameterSource p) { return 1; } public <T> T queryForObject(String s, SqlParameterSource p, Class<T> c) { return null; } public java.util.List<java.util.Map<String,Object>> queryForList(String s, SqlParameterSource p) { return java.util.List.of(); } public org.springframework.jdbc.core.JdbcTemplate getJdbcTemplate() { return new org.springframework.jdbc.core.JdbcTemplate(); } }',
         'org.springframework.jdbc.core.JdbcTemplate': 'public class JdbcTemplate { public <T> T execute(String sql, CallableStatementCallback<T> action) { return null; } }',
+        'org.hibernate.jdbc.ReturningWork': '@FunctionalInterface public interface ReturningWork<T> { T execute(java.sql.Connection connection) throws java.sql.SQLException; }',
+        'org.hibernate.Session': 'public interface Session { <T> T doReturningWork(org.hibernate.jdbc.ReturningWork<T> work); }',
         'org.springframework.jdbc.core.CallableStatementCallback': '@FunctionalInterface public interface CallableStatementCallback<T> { T doInCallableStatement(java.sql.CallableStatement cs) throws java.sql.SQLException, org.springframework.dao.DataAccessException; }',
         'org.springframework.dao.DataAccessException': 'public abstract class DataAccessException extends RuntimeException { public DataAccessException(String m) { super(m); } public Throwable getMostSpecificCause() { return this; } }',
         'jakarta.validation.Path': 'public interface Path {}',
@@ -192,7 +194,8 @@ JPA_API = {
                      'javax.persistence.criteria.CriteriaBuilder getCriteriaBuilder(); '
                      '<T> TypedQuery<T> createQuery(javax.persistence.criteria.CriteriaQuery<T> query); '
                      'Query createQuery(javax.persistence.criteria.CriteriaUpdate update); '
-                     'Query createQuery(javax.persistence.criteria.CriteriaDelete delete); }',
+                     'Query createQuery(javax.persistence.criteria.CriteriaDelete delete); '
+                     'default <T> T unwrap(Class<T> type) { return null; } }',
 }
 CRITERIA_API = {
     'Selection': 'public interface Selection<X> {}',

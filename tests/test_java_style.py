@@ -223,7 +223,7 @@ class A {
         text = path.read_text(encoding='utf-8').replace('@@PACKAGE@@', 'hu.ceg.cl')
         self.assertEqual(self.layout(text), text)
         self.assertLessEqual(max(len(line) for line in text.split('\n')), 100)
-        self.assertIn('import java.util.stream.Collectors;\n\nimport org.springframework.dao.DataAccessException;', text)
+        self.assertIn('import javax.persistence.PersistenceException;\n\nimport org.hibernate.Session;', text)
         # the copy of an AI-mode project (without the old modes' parts) and of the old modes: in layout too
         from frm_forms.compact_backend import common_tools_source
         for mode in ('ai', 'plsql'):

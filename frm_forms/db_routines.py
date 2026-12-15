@@ -139,8 +139,8 @@ def plan(sources: list[dict], procedures: dict, catalog: dict | None = None, mod
     for source in sources:
         for call in source.get("calls", []):
             name = call["name"].upper()
-            if call.get("kind") not in CALL_KINDS or name.startswith(STANDARD):
-                continue
+            if call.get("kind") not in CALL_KINDS or name.startswith(STANDARD) or call.get("in_sql"):
+                continue  # a function inside a SQL statement runs in the database with the statement
             if catalog and framework_name(name, catalog):
                 continue
             resolved = resolve(name, procedures)
@@ -179,6 +179,33 @@ def plan(sources: list[dict], procedures: dict, catalog: dict | None = None, mod
             shapes[shape] = entry
             methods.append(entry)
     return methods, refused
+
+
+def by_name(sources: list[dict], model: dict, catalog: dict | None,
+            methods: list[dict]) -> tuple[list[str], list[str], list[str]]:
+    """(routines the service calls by their name, "NAME: why not" for the rest, the names among the first that are
+    surely calls) among the routines outside the module (ai_frames.outside_calls) that the task's code calls without
+    a reviewed signature. A dotted name without parentheses (IF pkg.allowed THEN) may also be a package variable.
+
+    data access "service": CommonMigrateTools.DbRoutine reads the signature in the database when it first runs, so
+    the call stays in Oracle exactly as the Forms code made it. A call with named arguments needs the signature's
+    parameter order, which only the reviewed signature has.
+    """
+    from .ai_frames import outside_calls
+    from .framework import framework_name
+    typed = {m["routine"] for m in methods}
+    named = {c["name"].upper() for s in sources for c in s.get("calls", [])
+             if any(NAMED.match(a) for a in c.get("arguments", []))}
+    calls = {c["name"].upper() for s in sources for c in s.get("calls", []) if not c.get("in_sql")}
+    found, refused = [], []
+    for name in outside_calls([s["source"] for s in sources], model):
+        if name in typed or name.startswith(STANDARD) or (catalog and framework_name(name, catalog)):
+            continue
+        if name in named:
+            refused.append(name + ": named arguments without a reviewed signature")
+        else:
+            found.append(name)
+    return found, refused, [name for name in found if name in calls]
 
 
 def entity_manager_hint(routine: str, signature: dict, params: list[dict]) -> str:

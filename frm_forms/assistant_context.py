@@ -82,6 +82,12 @@ SERVICE_CONSTANTS = ("Database access: run the SQL constants listed below (the e
                      "   entityManager: entityManager.createNativeQuery({first}); never write that SQL yourself.")
 SERVICE_ROUTINES = ("\n   The database routines of the Forms code keep running in Oracle: call each one through the entityManager\n"
                     "   as listed below; never re-implement or skip a routine.")
+# data access "service": the routines of the Forms code without a reviewed signature, called by their name; the
+# migrator marks each call with a TODO (assistant_reply.mark_by_name), the developer checks it once.
+BY_NAME = ("Database routines without a reviewed signature: {names}.\nNever re-implement or skip one: call it by its "
+           "name where the Forms code does. Procedure:\nObject[] after = DbRoutine.call(entityManager, \"PKG.PROC\", a, b); "
+           "then write back each variable or item it\npasses (b = SqlValues.text(after[1])). Function: "
+           "DbRoutine.function(entityManager, \"PKG.FUNC\", a) (a PL/SQL\nBOOLEAN result is a Boolean).")
 # A data endpoint or a LOV (ai_frames): the steps are in the method's //region AI-feladat comment.
 FRAME_RULES = """Rules:
 1. Keep the method signature and the `return log1x(..., () -> { ... });` wrapper. Write the body inside it so that it
@@ -578,8 +584,14 @@ def build(packet: dict, persistence: list[dict], helpers: dict, options, *, plsq
     elif routines:
         parts.append("Database routine methods (generated; call them, do not write them):\n"
                      + "\n".join("- " + r["describe"] for r in routines))
-    if packet.get("unavailable_routines"):
-        parts.append("Called database routines without a method: " + "; ".join(packet["unavailable_routines"])
+    # data access "service": a routine without a reviewed signature runs in Oracle by its name (DbRoutine)
+    by_name = (packet.get("routines_by_name") or []) if service else []
+    unavailable = [r for r in packet.get("unavailable_routines") or [] if r.split(":", 1)[0] not in by_name]
+    unavailable += [r for r in (packet.get("routines_by_name_refused") or []) if service and r not in unavailable]
+    if by_name:
+        parts.append(BY_NAME.replace("{names}", ", ".join(by_name)))
+    if unavailable:
+        parts.append("Called database routines without a method: " + "; ".join(unavailable)
                      + ". If the logic needs one, write MISSING: and name it; never re-implement a database routine.")
     if used:
         lines = ["Repositories:"]

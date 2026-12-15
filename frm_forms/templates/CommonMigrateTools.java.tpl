@@ -4,6 +4,9 @@ import java.math.BigDecimal;
 import java.math.MathContext;
 import java.sql.CallableStatement;
 import java.sql.Clob;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.sql.Types;
@@ -17,11 +20,15 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import javax.persistence.EntityManager;
+import javax.persistence.PersistenceException;
 
+import org.hibernate.Session;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.CallableStatementCallback;
@@ -39,7 +46,7 @@ import org.springframework.web.server.ResponseStatusException;
  */
 public final class CommonMigrateTools {
     /** A változat, amelyet a generált modulok várnak. */
-    public static final String VERSION = "9";
+    public static final String VERSION = "10";
 
     private CommonMigrateTools() {
         // Csak statikus segédek.
@@ -420,33 +427,36 @@ public final class CommonMigrateTools {
 
         private static Object[] run(NamedParameterJdbcTemplate jdbc, String sql, Param[] params) {
             try {
-                CallableStatementCallback<Object[]> callback = cs -> {
-                    for (int i = 0; i < params.length; i++) {
-                        Param p = params[i];
-                        if (p.in()) {
-                            if (p.value() == null) {
-                                cs.setNull(i + 1, p.type());
-                            } else {
-                                cs.setObject(i + 1, p.value(), p.type());
-                            }
-                        }
-                        if (p.out()) {
-                            cs.registerOutParameter(i + 1, p.type());
-                        }
-                    }
-                    cs.execute();
-                    Object[] result = new Object[params.length];
-                    for (int i = 0; i < params.length; i++) {
-                        if (params[i].out()) {
-                            result[i] = read(cs, i + 1, params[i].type());
-                        }
-                    }
-                    return result;
-                };
+                CallableStatementCallback<Object[]> callback = cs -> execute(cs, params);
                 return jdbc.getJdbcTemplate().execute(sql, callback);
             } catch (DataAccessException e) {
                 throw FormsErrors.translate(e);
             }
+        }
+
+        /** Köti a paramétereket, futtatja a hívást: az OUT értékek a pozíciójukon. */
+        private static Object[] execute(CallableStatement cs, Param... params) throws SQLException {
+            for (int i = 0; i < params.length; i++) {
+                Param p = params[i];
+                if (p.in()) {
+                    if (p.value() == null) {
+                        cs.setNull(i + 1, p.type());
+                    } else {
+                        cs.setObject(i + 1, p.value(), p.type());
+                    }
+                }
+                if (p.out()) {
+                    cs.registerOutParameter(i + 1, p.type());
+                }
+            }
+            cs.execute();
+            Object[] result = new Object[params.length];
+            for (int i = 0; i < params.length; i++) {
+                if (params[i].out()) {
+                    result[i] = read(cs, i + 1, params[i].type());
+                }
+            }
+            return result;
         }
 
         private static Object read(CallableStatement cs, int index, int type) throws SQLException {
@@ -459,6 +469,284 @@ public final class CommonMigrateTools {
             return SqlValues.normalize(cs.getString(index));
         }
     }
+
+    // frm:ai-begin (backend_trigger_mode ai only)
+    /**
+     * Adatbázis-rutin hívása a neve alapján, a schema.json-ban rögzített aláírás nélkül.
+     *
+     * <p>A rutin az Oracle-ben fut, ahogy a Forms-kód hívta. Az első hívás feloldja a nevét,
+     * ahogy a PL/SQL (DBMS_UTILITY.NAME_RESOLVE: szinonima, aktuális séma), és kiolvassa a
+     * paraméterei irányát és típusát (ALL_ARGUMENTS); a futó alkalmazás ezt hívásmódonként egyszer
+     * kérdezi le. A hívás az EntityManager kapcsolatán, a modul többi SQL-jével egy tranzakcióban
+     * fut (Hibernate).
+     */
+    public static final class DbRoutine {
+        private static final Pattern NAME = Pattern.compile(
+                "[A-Za-z][A-Za-z0-9_$#]{0,127}(?:\\.[A-Za-z][A-Za-z0-9_$#]{0,127}){0,2}");
+        private static final String ARGUMENTS = "SELECT NVL(a.overload, '0'), a.position,"
+                + " a.argument_name, a.in_out, a.data_type, a.defaulted FROM all_arguments a"
+                + " WHERE a.owner = ? AND a.object_name = ? AND NVL(a.package_name, '-') = ?"
+                + " AND a.data_level = 0 ORDER BY 1, a.position";
+        private static final int PROCEDURE = 7;
+        private static final int FUNCTION = 8;
+        private static final int PACKAGE = 9;
+        private static final Map<String, DbCalls.Param[]> SHAPES = new ConcurrentHashMap<>();
+
+        private DbRoutine() {
+        }
+
+        /**
+         * Tárolt eljárás hívása: a paraméterek értéke a hívás után. OUT és IN OUT helyen az új
+         * érték, IN helyen a bemenő érték változatlanul, így minden átadott változó visszaírható.
+         */
+        public static Object[] call(EntityManager entityManager, String name, Object... args) {
+            return Arrays.copyOf(run(entityManager, name, false, args), args.length);
+        }
+
+        /** Tárolt függvény hívása: az eredménye (a PL/SQL BOOLEAN eredmény Boolean). */
+        public static Object function(EntityManager entityManager, String name, Object... args) {
+            return run(entityManager, name, true, args)[args.length];
+        }
+
+        /** A paraméterek a hívás után, a végén a függvény eredményével. */
+        private static Object[] run(EntityManager entityManager, String name, boolean function,
+                Object[] args) {
+            if (name == null || !NAME.matcher(name).matches()) {
+                throw new IllegalArgumentException("Érvénytelen rutinnév: " + name);
+            }
+            try {
+                return entityManager.unwrap(Session.class).doReturningWork(connection -> {
+                    DbCalls.Param[] shape = shape(connection, name, function, args.length);
+                    int offset = function ? 1 : 0;
+                    List<String> marks = new ArrayList<>();
+                    for (int i = 0; i < args.length; i++) {
+                        marks.add(shape[i + offset].type() == Types.BOOLEAN
+                                ? "(CASE ? WHEN 1 THEN TRUE WHEN 0 THEN FALSE END)" : "?");
+                    }
+                    String call = args.length == 0 ? name
+                            : name + "(" + String.join(", ", marks) + ")";
+                    boolean flag = function && shape[0].type() == Types.BOOLEAN;
+                    String sql = "BEGIN " + (!function ? call
+                            : flag ? "? := CASE " + call + " WHEN TRUE THEN 1 WHEN FALSE THEN 0 END"
+                            : "? := " + call) + "; END;";
+                    Object[] values;
+                    try (CallableStatement cs = connection.prepareCall(sql)) {
+                        values = DbCalls.execute(cs, bind(shape, args, function));
+                    }
+                    Object[] after = Arrays.copyOf(args, args.length + 1);
+                    for (int i = 0; i < args.length; i++) {
+                        if (shape[i + offset].out()) {
+                            after[i] = values[i + offset];
+                        }
+                    }
+                    Object result = function ? values[0] : null;
+                    after[args.length] = flag && result != null
+                            ? BigDecimal.ONE.compareTo((BigDecimal) result) == 0 : result;
+                    return after;
+                });
+            } catch (PersistenceException e) {
+                throw FormsErrors.translate(e);
+            }
+        }
+
+        /**
+         * Az egy hívásra szóló paraméterek: a rutin alakja az átadott értékekkel. A PL/SQL BOOLEAN
+         * JDBC-n át 1/0 szám.
+         */
+        private static DbCalls.Param[] bind(DbCalls.Param[] shape, Object[] args,
+                boolean function) {
+            int offset = function ? 1 : 0;
+            DbCalls.Param[] params = new DbCalls.Param[shape.length];
+            for (int i = 0; i < shape.length; i++) {
+                DbCalls.Param p = shape[i];
+                int type = p.type() == Types.BOOLEAN ? Types.NUMERIC : p.type();
+                Object value = i >= offset && p.in() ? value(args[i - offset], p.type()) : null;
+                params[i] = new DbCalls.Param(p.in(), p.out(), value, type);
+            }
+            return params;
+        }
+
+        /** Egy Java-érték a paraméter típusára: üres szöveg helyett NULL, mint az Oracle-ben. */
+        private static Object value(Object value, int type) {
+            if (value instanceof String && ((String) value).isEmpty()) {
+                return null;
+            }
+            if (value instanceof Boolean && type == Types.BOOLEAN) {
+                return (Boolean) value ? BigDecimal.ONE : BigDecimal.ZERO;
+            }
+            if (value instanceof LocalDateTime) {
+                return Timestamp.valueOf((LocalDateTime) value);
+            }
+            if (value instanceof LocalDate) {
+                return Timestamp.valueOf(((LocalDate) value).atStartOfDay());
+            }
+            if (value instanceof BigDecimal && type == Types.VARCHAR) {
+                return ((BigDecimal) value).toPlainString();
+            }
+            return value;
+        }
+
+        /** A rutin paraméterei (függvénynél elöl az eredmény) egy hívásmódra, a gyorsítótárból. */
+        private static DbCalls.Param[] shape(Connection connection, String name, boolean function,
+                int count) throws SQLException {
+            String key = name.toUpperCase(Locale.ROOT) + (function ? " function " : " procedure ")
+                    + count;
+            DbCalls.Param[] cached = SHAPES.get(key);
+            if (cached != null) {
+                return cached;
+            }
+            String[] parts = resolve(connection, name);
+            Map<String, List<Argument>> overloads = new LinkedHashMap<>();
+            try (PreparedStatement ps = connection.prepareStatement(ARGUMENTS)) {
+                ps.setString(1, parts[0]);
+                ps.setString(2, parts[2]);
+                ps.setString(3, parts[1] == null ? "-" : parts[1]);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        overloads.computeIfAbsent(rs.getString(1), k -> new ArrayList<>())
+                                .add(new Argument(rs.getInt(2), rs.getString(3), rs.getString(4),
+                                        rs.getString(5), "Y".equals(rs.getString(6))));
+                    }
+                }
+            }
+            List<DbCalls.Param[]> fits = new ArrayList<>();
+            for (List<Argument> arguments : overloads.values()) {
+                Argument result = null;
+                List<Argument> params = new ArrayList<>();
+                for (Argument argument : arguments) {
+                    if (argument.position == 0) {
+                        result = argument;
+                    } else if (argument.type != null) {
+                        params.add(argument); // a procedure without parameters has one empty row
+                    }
+                }
+                boolean defaults = params.subList(Math.min(count, params.size()), params.size())
+                        .stream().allMatch(argument -> argument.defaulted);
+                if ((result != null) == function && params.size() >= count && defaults) {
+                    fits.add(describe(name, result, params.subList(0, count)));
+                }
+            }
+            if (overloads.isEmpty() && !function && count == 0) {
+                fits.add(new DbCalls.Param[0]);
+            }
+            if (fits.size() != 1) {
+                throw new ResponseStatusException(HttpStatus.NOT_IMPLEMENTED, overloads.isEmpty()
+                        ? missing(name)
+                        : "Nem hívható így: " + name + " (" + count + " paraméterrel, "
+                        + (function ? "függvényként" : "eljárásként") + "); " + (fits.isEmpty()
+                        ? "más a paraméterszáma vagy a fajtája."
+                        : "túlterhelt, a paraméterszám nem dönti el, melyik változat fut."));
+            }
+            SHAPES.put(key, fits.get(0));
+            return fits.get(0);
+        }
+
+        /** A paraméterek iránya és típusa (függvénynél elöl az eredmény). */
+        private static DbCalls.Param[] describe(String name, Argument result,
+                List<Argument> params) {
+            List<DbCalls.Param> shape = new ArrayList<>();
+            if (result != null) {
+                shape.add(DbCalls.out(type(name, result)));
+            }
+            for (Argument argument : params) {
+                String mode = argument.mode == null ? "IN" : argument.mode;
+                int type = type(name, argument);
+                if (type == Types.BOOLEAN && mode.contains("OUT")) {
+                    throw new ResponseStatusException(HttpStatus.NOT_IMPLEMENTED, name + ": a "
+                            + argument.name + " kimenő BOOLEAN paraméter JDBC-n át nem olvasható; a"
+                            + " hívást kézzel kell megírni.");
+                }
+                shape.add(new DbCalls.Param(!"OUT".equals(mode), mode.contains("OUT"), null, type));
+            }
+            if (result != null && shape.stream().skip(1).anyMatch(DbCalls.Param::out)) {
+                throw new ResponseStatusException(HttpStatus.NOT_IMPLEMENTED, name
+                        + " OUT paraméteres függvény: a hívását a schema.json-ban rögzített"
+                        + " aláírással (dictionary-import) vagy kézzel kell megírni.");
+            }
+            return shape.toArray(new DbCalls.Param[0]);
+        }
+
+        /** A paraméter java.sql.Types típusa, ha JDBC-n át átadható. */
+        private static int type(String name, Argument argument) {
+            String type = argument.type.toUpperCase(Locale.ROOT);
+            if (type.endsWith("BOOLEAN")) {
+                return Types.BOOLEAN;
+            }
+            if ("DATE".equals(type) || type.startsWith("TIMESTAMP")) {
+                return Types.TIMESTAMP;
+            }
+            if (type.contains("CHAR") || type.endsWith("CLOB") || "LONG".equals(type)
+                    || "ROWID".equals(type)) {
+                return Types.VARCHAR;
+            }
+            if ("NUMBER".equals(type) || "FLOAT".equals(type) || type.contains("INTEGER")
+                    || type.startsWith("BINARY_") || "NATURAL".equals(type)
+                    || "POSITIVE".equals(type)) {
+                return Types.NUMERIC;
+            }
+            throw new ResponseStatusException(HttpStatus.NOT_IMPLEMENTED, name + ": a "
+                    + (argument.position == 0 ? "visszatérési érték" : argument.name + " paraméter")
+                    + " típusa (" + argument.type + ") JDBC-n át nem adható át; a hívást kézzel"
+                    + " kell megírni.");
+        }
+
+        /** (séma, csomag vagy null, rutin): a név, ahogy a PL/SQL feloldja. */
+        private static String[] resolve(Connection connection, String name) throws SQLException {
+            try (CallableStatement cs = connection.prepareCall(
+                    "{call DBMS_UTILITY.NAME_RESOLVE(?, 1, ?, ?, ?, ?, ?, ?)}")) {
+                cs.setString(1, name.toUpperCase(Locale.ROOT));
+                for (int index = 2; index <= 5; index++) {
+                    cs.registerOutParameter(index, Types.VARCHAR);
+                }
+                cs.registerOutParameter(6, Types.NUMERIC);
+                cs.registerOutParameter(7, Types.NUMERIC);
+                cs.execute();
+                int kind = cs.getInt(6);
+                boolean stored = kind == PROCEDURE || kind == FUNCTION || kind == PACKAGE;
+                if (cs.getString(5) != null || !stored) {
+                    throw new ResponseStatusException(HttpStatus.NOT_IMPLEMENTED,
+                            name + ": nem helyi tárolt eljárás vagy függvény (adatbázis-kapcsolat"
+                            + " vagy más objektum); a hívást kézzel kell megírni.");
+                }
+                String part1 = cs.getString(3);
+                String part2 = cs.getString(4);
+                return kind == PACKAGE
+                        ? new String[] {cs.getString(2), part1, part2}
+                        : new String[] {cs.getString(2), null, part2 == null ? part1 : part2};
+            } catch (SQLException e) {
+                // ORA-06564: the object does not exist; ORA-04047: not a PL/SQL object
+                if (e.getErrorCode() == 6564 || e.getErrorCode() == 4047) {
+                    throw new ResponseStatusException(HttpStatus.NOT_IMPLEMENTED, missing(name), e);
+                }
+                throw e;
+            }
+        }
+
+        private static String missing(String name) {
+            return "Az adatbázisban nincs ilyen rutin: " + name + ". A Forms valószínűleg a form"
+                    + " csatolt könyvtárából (PLL) vagy a saját kódjából hívta: add meg a forrását"
+                    + " a migrátornak, vagy írd meg kézzel ezt a hívást.";
+        }
+
+        /** Az ALL_ARGUMENTS egy sora. */
+        private static final class Argument {
+            private final int position;
+            private final String name;
+            private final String mode;
+            private final String type;
+            private final boolean defaulted;
+
+            Argument(int position, String name, String mode, String type, boolean defaulted) {
+                this.position = position;
+                this.name = name;
+                this.mode = mode;
+                this.type = type;
+                this.defaulted = defaulted;
+            }
+        }
+    }
+
+    // frm:ai-end
 
     /** Gombkérés értékei (Oracle-nevek, szövegként) és a PL/SQL-kötések típusos értékei között. */
     // frm:legacy-begin (backend_trigger_mode plsql/java only)

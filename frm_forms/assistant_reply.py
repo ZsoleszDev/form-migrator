@@ -87,6 +87,11 @@ class Context:
     variables: dict = field(default_factory=dict)
     # The form's items: (BLOCK, ITEM) -> number / datetime / text (a :BLOCK.ITEM of the SQL read as its type)
     screen_items: dict = field(default_factory=dict)
+    # data access "service": the routines of the Forms code without a reviewed signature, called by their name
+    # (DbRoutine), the ones among them that are surely calls, and the Forms libraries the form attaches
+    by_name: frozenset = frozenset()
+    by_name_calls: frozenset = frozenset()
+    libraries: tuple = ()
 
 
 @dataclass
@@ -825,9 +830,73 @@ def helper_methods(block: Block) -> list[str]:
     return [member_source(code, m) for m in members]
 
 
+BY_NAME_CALL = re.compile(r'\bDbRoutine\s*\.\s*(?:call|function)\s*\(\s*[\w$.]+\s*,\s*"([A-Za-z][\w$#]*(?:\.[A-Za-z][\w$#]*){0,2})"')
+BY_NAME_MARK = "ellenőrizetlen adatbázis-rutin:"
+
+
+def called_by_name(code: str) -> list[str]:
+    """The routine names the code calls through DbRoutine (upper case, in order), comments left out."""
+    mask = java_mask(code)
+    found = []
+    for match in BY_NAME_CALL.finditer(code):
+        name = match.group(1).upper()
+        if mask[match.start()] != " " and name not in found:
+            found.append(name)
+    return found
+
+
+def mentioned(name: str, code: str) -> bool:
+    """The code names the routine outside its comments (DbRoutine, or a native SQL that calls it)."""
+    from .java_lint import without_comments
+    return re.search(r"(?<![\w$#.])" + re.escape(name) + r"(?![\w$#])", without_comments(code), re.I) is not None
+
+
+def mark_by_name(code: str, ctx: Context) -> str:
+    """A TODO above the first DbRoutine call of each routine: its signature is read in the database at run time, so the
+    developer checks it once (and where a Forms library is attached, that the form did not call the library's one)."""
+    mask = java_mask(code)
+    lines = code.split("\n")
+    starts = [0]
+    for line in lines[:-1]:
+        starts.append(starts[-1] + len(line) + 1)
+    marks, seen = {}, set()
+    for match in BY_NAME_CALL.finditer(code):
+        name = match.group(1).upper()
+        if mask[match.start()] == " " or name in seen:
+            continue
+        seen.add(name)
+        index = max(i for i, start in enumerate(starts) if start <= match.start())
+        if index and BY_NAME_MARK in "\n".join(lines[max(0, index - 2):index]):
+            continue  # marked already (a cached answer processed again)
+        indent = re.match(r"[ \t]*", lines[index]).group()
+        text = [f"{indent}// TODO: {BY_NAME_MARK} {name} (az aláírását futáskor az adatbázisból olvassa ki)."]
+        if ctx.libraries:
+            text.append(f"{indent}//    A form csatolt könyvtára ({', '.join(ctx.libraries)}) is tartalmazhatja: ha igen, "
+                        "a Forms azt futtatta.")
+        marks[index] = text
+    for index in sorted(marks, reverse=True):
+        lines[index:index] = marks[index]
+    return "\n".join(lines)
+
+
 def finish(ctx: Context, reply: Reply, service, helpers, service_imports, repo_parts, dtos, summary: str = "") -> Reply:
-    missing = bool(reply.missing)
     body = (service or {}).get("body", "")
+    if ctx.by_name and reply.missing:
+        # A routine the answer calls by its name is no missing source any more: the call runs in Oracle (DbRoutine).
+        calls = set(called_by_name(body + "\n" + "\n".join(helpers)))
+        kept = [m for m in reply.missing if not any(name in calls and re.search(
+            r"(?<![\w$#.])" + re.escape(name) + r"(?![\w$#])", m, re.I) for name in ctx.by_name)]
+        if len(kept) < len(reply.missing):
+            reply.note("A név szerint hívott adatbázis-rutinok nem hiányzó források: a MISSING-ből kikerültek.")
+        reply.missing = kept
+        # ... and one listed as missing instead of called: the task said how to call it, so it is asked for once more.
+        listed = [name for name in sorted(ctx.by_name) if name not in calls and any(re.search(
+            r"(?<![\w$#.])" + re.escape(name) + r"(?![\w$#])", m, re.I) for m in kept)]
+        if listed:
+            reply.problem("Az AI hiányzónak jelölte, de a nevével hívható adatbázis-rutin: " + ", ".join(listed) + ".",
+                          "Do not list " + ", ".join(listed) + " under MISSING: it keeps running in Oracle. Call it "
+                          "by its name where the Forms code does (DbRoutine.call / DbRoutine.function, see the task).")
+    missing = bool(reply.missing)
     if not body.strip() and not missing:
         if not reply.problems:
             reply.problem("Nem találtunk használható SERVICE kódot az AI válaszában.",
@@ -869,6 +938,9 @@ def finish(ctx: Context, reply: Reply, service, helpers, service_imports, repo_p
         # A screen value read into a variable nothing uses: PMD fails the build on it, and it does nothing.
         body = sql_binding.unused(body, fixes, ctx)
         helpers = [sql_binding.unused(h, fixes, ctx) for h in helpers]
+        # A routine called by its name: a TODO above its first call, for the developer to check once.
+        body = mark_by_name(body, ctx)
+        helpers = [mark_by_name(h, ctx) for h in helpers]
     for text in dict.fromkeys(fixes):
         reply.note(text)
     # Repository methods: reuse identical existing ones, rename colliding ones (and the service calls).
@@ -952,6 +1024,12 @@ def finish(ctx: Context, reply: Reply, service, helpers, service_imports, repo_p
         # A name nothing declares (javac: cannot find symbol): only the developer's build would have found it.
         for hu, en in java_names.problems(body, final_helpers, ctx):
             checks.problem(hu, en)
+        # A database routine the Forms code calls, left out of the answer: its work (a log, a check) would be lost.
+        for name in sorted(ctx.by_name_calls):
+            if not mentioned(name, service_code) and not any(name.lower() in m.lower() for m in reply.missing):
+                checks.problem(f"A Forms-kód hívja a(z) {name} adatbázis-rutint, a javaslat nem.",
+                               f"The Forms code calls {name}: call it where the Forms code does, by its name "
+                               "(DbRoutine.call / DbRoutine.function, see the task); never skip a database routine.")
     if ctx.mode != "jpa" and any(p["methods"] or p["constants"] for p in repo_parts.values()):
         checks.problem("Repository-kód csak JPA-módban vehető át.", "Do not write repository code in this mode.")
     repositories = []
@@ -979,7 +1057,11 @@ def finish(ctx: Context, reply: Reply, service, helpers, service_imports, repo_p
     from . import java_lint
     for text in java_lint.warnings(service_code):
         reply.warn(text)
-    if re.search(r"\b(?:TODO|FIXME)\b", service_code + "\n".join(r["methods"] for r in repositories)):
+    # The routines called by their name: listed in the answer (unverified_routines), the screen shows them in a box of
+    # their own, like the missing sources.
+    by_name = called_by_name(service_code)
+    others = "\n".join(line for line in service_code.split("\n") if BY_NAME_MARK not in line)
+    if re.search(r"\b(?:TODO|FIXME)\b", others + "\n".join(r["methods"] for r in repositories)):
         reply.warn("A kódban TODO/FIXME megjegyzés maradt; átvétel előtt ellenőrizd.")
     notes = reply.assumptions[:10]
     text = summary or (notes[0] if notes else "")
@@ -999,8 +1081,8 @@ def finish(ctx: Context, reply: Reply, service, helpers, service_imports, repo_p
         "missing_context": reply.missing,
         "test_cases": [],
     }
-    if missing:
-        reply.warn("Az AI szerint ez hiányzik a teljes átíráshoz: " + "; ".join(reply.missing))
+    if by_name:
+        reply.response["unverified_routines"] = by_name
     return reply
 
 
